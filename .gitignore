@@ -1,0 +1,28 @@
+# Dependencias
+node_modules/
+vendor/
+
+# Variables de entorno (los .env.example sí se versionan)
+.env
+.env.*
+!.env.example
+
+# Compilados
+dist/
+dist-ssr/
+build/
+public/build/
+public/hot
+
+# Logs y archivos temporales
+*.log
+*.sqlite
+*.sqlite-*
+.phpunit.result.cache
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

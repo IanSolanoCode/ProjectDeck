@@ -1,0 +1,32 @@
+<?php
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/health', function () {
+    $database = [
+        'connected' => false,
+        'name' => config('database.connections.'.config('database.default').'.database'),
+        'message' => 'No se pudo conectar a MySQL.',
+    ];
+
+    try {
+        DB::connection()->getPdo();
+        $database['connected'] = true;
+        $database['message'] = 'Conexión a MySQL establecida.';
+    } catch (Throwable) {
+        // El detalle del error queda en storage/logs/laravel.log, no en la respuesta.
+    }
+
+    return response()->json([
+        'status' => $database['connected'] ? 'ok' : 'error',
+        'service' => config('app.name').' API',
+        'timestamp' => now()->toIso8601String(),
+        'database' => $database,
+    ], $database['connected'] ? 200 : 503);
+});
+
+Route::get('/user', function (Request $request) {
+    return $request->user();
+})->middleware('auth:sanctum');
