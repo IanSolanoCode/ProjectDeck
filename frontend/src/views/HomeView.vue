@@ -9,24 +9,24 @@ const auth = useAuthStore()
 
 const upcoming = [
   {
-    title: 'Proyectos y tareas',
-    description: 'Crear proyectos, sumar compañeros y repartir tareas.',
-  },
-  {
     title: 'Tablero Kanban',
-    description: 'Mover tareas entre Por hacer, En proceso, En revisión y Aprobada.',
+    description: 'Arrastrar tareas entre columnas y revisar las del equipo.',
   },
   {
     title: 'Equipos',
-    description: 'Agregar compañeros con tu código y trabajar en conjunto.',
+    description: 'Agregar compañeros con tu código y asignarles tareas.',
+  },
+  {
+    title: 'Acceso con Google',
+    description: 'Entrar con tu cuenta de Google cuando lo necesites.',
   },
 ]
 
 const done = [
-  'API con Laravel 13 y Sanctum',
   'Registro e inicio de sesión con cookies',
+  'Proyectos y tareas con permisos',
+  'Estados con aprobación directa del dueño',
   'Perfil con tu código de compañero',
-  'Sesión persistente y rutas protegidas',
 ]
 </script>
 
@@ -38,14 +38,14 @@ const done = [
       <div class="intro__aside">
         <p class="intro__lead">
           ProjectDeck organiza proyectos personales y de equipos pequeños en un tablero claro:
-          qué falta, qué está en marcha y qué ya está listo. Crea tu cuenta, entra a tu perfil
+          qué falta, qué está en marcha y qué ya está listo. Crea tus proyectos, reparte tareas
           y comprueba de un vistazo cómo responde la API.
         </p>
 
         <div class="intro__actions">
           <template v-if="auth.isAuthenticated">
-            <RouterLink :to="{ name: 'perfil' }" class="button button--primary">
-              Ir a mi perfil
+            <RouterLink :to="{ name: 'projects' }" class="button button--primary">
+              Ir a mis proyectos
             </RouterLink>
           </template>
           <template v-else>

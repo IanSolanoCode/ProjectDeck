@@ -14,6 +14,7 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - **Controladores:** `app/Http/Controllers/Api/`, delgados, con dependencias inyectadas. La lógica de dominio va en `app/Services/` o acciones; los modelos en `app/Models/`.
 - **Validación:** siempre con Form Requests en `app/Http/Requests/` (autorización + reglas + `messages()`/`attributes()` cuando haga falta). No validar con `$request->validate()` en el controlador salvo casos triviales.
 - **Respuestas:** usar API Resources (`app/Http/Resources/`) con la envoltura estándar `{ "data": ... }`. Los errores usan el formato JSON de Laravel (`message`, `errors`). JSON en `snake_case`.
+- **Recursos anidados y permisos:** las rutas anidadas se registran con `->scoped()` (una tarea de otro proyecto da `404`) y se autorizan con Policies. Los `403` y `404` de la API se traducen al español en `bootstrap/app.php`; si un borrado es en cascada, se documenta en la migración y se prueba.
 - **Cambios de esquema:** siempre en una migración nueva; no editar migraciones ya ejecutadas.
 - **Textos:** los archivos de idioma viven en `lang/es/`. Los nombres de clases, columnas y variables van en inglés; los mensajes visibles al usuario, en español.
 

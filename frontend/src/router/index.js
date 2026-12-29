@@ -2,6 +2,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
 import LoginView from '../views/LoginView.vue'
 import ProfileView from '../views/ProfileView.vue'
+import ProjectDetailView from '../views/ProjectDetailView.vue'
+import ProjectsView from '../views/ProjectsView.vue'
 import RegisterView from '../views/RegisterView.vue'
 import { useAuthStore } from '../stores/auth'
 
@@ -31,6 +33,18 @@ const routes = [
     meta: { title: 'Mi perfil', requiresAuth: true },
   },
   {
+    path: '/proyectos',
+    name: 'projects',
+    component: ProjectsView,
+    meta: { title: 'Tus proyectos', requiresAuth: true },
+  },
+  {
+    path: '/proyectos/:id',
+    name: 'project',
+    component: ProjectDetailView,
+    meta: { title: 'Proyecto', requiresAuth: true },
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: { name: 'home' },
   },
@@ -58,7 +72,7 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.guestOnly && auth.isAuthenticated) {
-    return { name: 'perfil' }
+    return { name: 'projects' }
   }
 
   return true

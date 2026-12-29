@@ -94,6 +94,15 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * Limpia la sesión en el cliente cuando el backend responde 401.
+   */
+  function invalidateSession() {
+    user.value = null
+    initialized.value = true
+    clearErrors()
+  }
+
   async function logout() {
     clearErrors()
     submitting.value = true
@@ -128,6 +137,7 @@ export const useAuthStore = defineStore('auth', () => {
     register,
     login,
     logout,
+    invalidateSession,
     clearErrors,
   }
 })

@@ -21,6 +21,9 @@ const auth = useAuthStore()
         </template>
 
         <template v-else-if="auth.isAuthenticated">
+          <RouterLink :to="{ name: 'projects' }" class="nav-link" active-class="is-active">
+            Proyectos
+          </RouterLink>
           <RouterLink :to="{ name: 'perfil' }" class="nav-link" active-class="is-active">
             Mi perfil
           </RouterLink>

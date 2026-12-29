@@ -28,7 +28,7 @@ async function handleSubmit() {
   })
 
   if (ok) {
-    await router.push({ name: 'perfil' })
+    await router.push({ name: 'projects' })
   }
 }
 </script>

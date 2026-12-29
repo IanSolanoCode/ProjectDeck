@@ -26,7 +26,7 @@ function redirectTarget() {
     return target
   }
 
-  return { name: 'perfil' }
+  return { name: 'projects' }
 }
 
 async function handleSubmit() {
@@ -41,7 +41,7 @@ async function handleSubmit() {
 <template>
   <AuthLayout
     title="Inicia sesión"
-    subtitle="Entra para ver tu perfil y tu código de compañero."
+    subtitle="Entra para organizar tus proyectos, tus tareas y tu perfil."
     aside-title="Tu tablero te está esperando."
     aside-text="Vuelve a tus proyectos y sigue justo donde los dejaste."
   >

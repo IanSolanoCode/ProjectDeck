@@ -5,8 +5,13 @@ const props = defineProps({
   id: { type: String, required: true },
   label: { type: String, required: true },
   modelValue: { type: String, default: '' },
+  /** input | textarea | select */
+  as: { type: String, default: 'input' },
   type: { type: String, default: 'text' },
   autocomplete: { type: String, default: 'off' },
+  options: { type: Array, default: () => [] },
+  rows: { type: Number, default: 4 },
+  maxlength: { type: [Number, String], default: null },
   error: { type: String, default: '' },
   hint: { type: String, default: '' },
   required: { type: Boolean, default: false },
@@ -26,24 +31,51 @@ const describedBy = computed(() => {
 
   return undefined
 })
+
+const commonAttrs = computed(() => ({
+  id: props.id,
+  class: ['field__input', { 'field__input--invalid': Boolean(props.error) }],
+  required: props.required,
+  autofocus: props.autofocus,
+  'aria-invalid': props.error ? 'true' : undefined,
+  'aria-describedby': describedBy.value,
+}))
 </script>
 
 <template>
   <div class="field">
     <label :for="id" class="field__label">{{ label }}</label>
+
+    <textarea
+      v-if="as === 'textarea'"
+      v-bind="commonAttrs"
+      :value="modelValue"
+      :rows="rows"
+      :maxlength="maxlength"
+      @input="emit('update:modelValue', $event.target.value)"
+    ></textarea>
+
+    <select
+      v-else-if="as === 'select'"
+      v-bind="commonAttrs"
+      :value="modelValue"
+      @change="emit('update:modelValue', $event.target.value)"
+    >
+      <option v-for="option in options" :key="option.value" :value="option.value">
+        {{ option.label }}
+      </option>
+    </select>
+
     <input
-      :id="id"
-      class="field__input"
-      :class="{ 'field__input--invalid': error }"
+      v-else
+      v-bind="commonAttrs"
       :type="type"
       :value="modelValue"
       :autocomplete="autocomplete"
-      :required="required"
-      :autofocus="autofocus"
-      :aria-invalid="error ? 'true' : undefined"
-      :aria-describedby="describedBy"
+      :maxlength="maxlength"
       @input="emit('update:modelValue', $event.target.value)"
     />
+
     <p v-if="error" :id="`${id}-error`" class="field__error">{{ error }}</p>
     <p v-else-if="hint" :id="`${id}-hint`" class="field__hint">{{ hint }}</p>
   </div>
@@ -76,6 +108,17 @@ const describedBy = computed(() => {
     border-color 0.15s ease,
     box-shadow 0.15s ease,
     background-color 0.15s ease;
+}
+
+textarea.field__input {
+  min-height: 96px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+select.field__input {
+  padding-right: 34px;
+  cursor: pointer;
 }
 
 .field__input:hover {

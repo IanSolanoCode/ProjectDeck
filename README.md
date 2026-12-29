@@ -2,7 +2,7 @@
 
 Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) para proyectos personales o de equipos pequeños.
 
-**Estado actual:** estructura base y autenticación con correo y contraseña (Sanctum SPA con cookies). Todavía **no** incluye proyectos, tareas, compañeros ni Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance en [`docs/PROGRESO.md`](docs/PROGRESO.md).
+**Estado actual:** estructura base, autenticación con correo y contraseña y gestión de proyectos y tareas. Por ahora **solo el dueño** ve y modifica sus proyectos y es el responsable de las tareas. Todavía **no** incluye el tablero Kanban con arrastrar y soltar, compañeros/miembros ni Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
 
 ## Stack
 
@@ -22,24 +22,30 @@ ProjectDeck/
 │   ├── PLAN.md                  Fases y reglas de negocio
 │   └── PROGRESO.md              Hecho, pendiente y decisiones
 ├── backend/api/                 API Laravel (ver backend/api/AGENTS.md)
-│   ├── app/Http/Controllers/Api/AuthController.php
-│   ├── app/Http/Requests/Auth/  RegisterRequest, LoginRequest
-│   ├── app/Http/Resources/      UserResource
-│   ├── app/Services/            FriendCodeGenerator
+│   ├── app/Enums/               TaskStatus, TaskPriority
+│   ├── app/Http/Controllers/Api/  AuthController, ProjectController, TaskController
+│   ├── app/Http/Requests/       Auth/, Store/Update Project y Task
+│   ├── app/Http/Resources/      UserResource, ProjectResource, TaskResource
+│   ├── app/Models/              User, Project, Task
+│   ├── app/Policies/            ProjectPolicy, TaskPolicy
+│   ├── app/Services/            FriendCodeGenerator, TaskWorkflow
 │   ├── app/Providers/AppServiceProvider.php   Limitador del registro
-│   ├── bootstrap/app.php        statefulApi() de Sanctum y 401 en español
+│   ├── bootstrap/app.php        statefulApi() y errores 401/403/404 en español
 │   ├── config/cors.php          CORS con credenciales para el frontend
 │   ├── config/sanctum.php
 │   ├── lang/es/                 Mensajes de validación y autenticación
-│   ├── routes/api.php           health + auth
-│   ├── database/migrations/     users (con friend_code), cache, jobs, tokens
-│   └── tests/Feature/Auth/      RegistrationTest, LoginTest, SessionTest
+│   ├── routes/api.php           health, auth, projects y tasks
+│   ├── database/migrations/     users, projects, project_user, tasks, cache, jobs, tokens
+│   └── tests/Feature/           Auth/, Projects/, Tasks/
 └── frontend/                    SPA Vue (ver frontend/AGENTS.md)
     ├── src/
-    │   ├── components/          AuthLayout, FormField, BoardColumn, TaskCard, HealthCard, BrandMark
-    │   ├── views/               HomeView, LoginView, RegisterView, ProfileView
-    │   ├── stores/              auth.js, health.js
-    │   ├── services/            api.js (axios + CSRF), auth.js, health.js
+    │   ├── components/          AuthLayout, FormField, ModalDialog, ConfirmDialog, StatePanel,
+    │   │                        ProjectCard, ProjectFormModal, TaskItem, TaskFormModal, ...
+    │   ├── constants/           tasks.js (estados, prioridades y etiquetas)
+    │   ├── views/               HomeView, LoginView, RegisterView, ProfileView,
+    │   │                        ProjectsView, ProjectDetailView
+    │   ├── stores/              auth.js, projects.js, tasks.js, health.js
+    │   ├── services/            api.js (axios + CSRF + 401), auth.js, projects.js, tasks.js, health.js
     │   ├── router/              index.js (rutas y guards)
     │   ├── App.vue              Navegación según la sesión
     │   └── main.js
@@ -108,14 +114,18 @@ npm run dev
 
 | Ruta | Acceso | Qué hace |
 |---|---|---|
-| `/` | Pública | Portada con el estado de la API y accesos a login/registro o al perfil |
-| `/registro` | Solo invitados | Crear cuenta; al terminar inicia sesión y lleva a `/perfil` |
-| `/login` | Solo invitados | Iniciar sesión; admite `?redirect=` interno |
+| `/` | Pública | Portada con el estado de la API y accesos a login/registro o a los proyectos |
+| `/registro` | Solo invitados | Crear cuenta; al terminar inicia sesión y lleva a `/proyectos` |
+| `/login` | Solo invitados | Iniciar sesión; admite `?redirect=` interno y por defecto lleva a `/proyectos` |
 | `/perfil` | Requiere sesión | Datos de la cuenta, código de compañero (con botón de copiar) y cerrar sesión |
+| `/proyectos` | Requiere sesión | Lista de proyectos propios con contadores; crear, editar y eliminar con confirmación |
+| `/proyectos/:id` | Requiere sesión | Detalle del proyecto y sus tareas: crear, editar, eliminar y cambiar estado con un selector |
 
-Si un invitado entra a `/perfil`, el guard lo envía a `/login?redirect=/perfil`. La sesión se mantiene al recargar: al arrancar, la app pregunta a `GET /api/user` quién es el usuario (una sola vez).
+Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. Si un invitado entra a una ruta protegida, el guard lo envía a `/login?redirect=...`. La sesión se mantiene al recargar: al arrancar, la app pregunta a `GET /api/user` quién es el usuario (una sola vez). Si la sesión caduca usando la app, el interceptor de `401` limpia el usuario y vuelve al login.
 
 ## API
+
+### Autenticación y salud
 
 | Método y ruta | Acceso | Respuesta |
 |---|---|---|
@@ -126,18 +136,62 @@ Si un invitado entra a `/perfil`, el guard lo envía a `/login?redirect=/perfil`
 | `POST /api/logout` | `auth:sanctum` | `204`; cierra la sesión y regenera el token CSRF |
 | `GET /api/user` | `auth:sanctum` | `200` con el usuario actual; `401` en español si no hay sesión |
 
-Las respuestas de usuario usan la envoltura estándar de Laravel:
+### Proyectos y tareas (solo el dueño)
+
+| Método y ruta | Acción | Respuesta |
+|---|---|---|
+| `GET /api/projects` | Proyectos propios, con `tasks_count` y `approved_tasks_count` | `200` |
+| `POST /api/projects` | Crear proyecto (`name`, `description`) | `201` |
+| `GET /api/projects/{project}` | Detalle de un proyecto propio | `200` |
+| `PUT/PATCH /api/projects/{project}` | Editar nombre y/o descripción | `200` |
+| `DELETE /api/projects/{project}` | Borrar el proyecto y sus tareas en cascada | `204` |
+| `GET /api/projects/{project}/tasks` | Tareas del proyecto | `200` |
+| `POST /api/projects/{project}/tasks` | Crear tarea; el responsable se asigna al dueño | `201` |
+| `GET /api/projects/{project}/tasks/{task}` | Detalle de una tarea | `200` |
+| `PUT/PATCH /api/projects/{project}/tasks/{task}` | Editar campos y/o estado (PATCH parcial permitido) | `200` |
+| `DELETE /api/projects/{project}/tasks/{task}` | Borrar la tarea | `204` |
+
+- **Permisos:** `ProjectPolicy` y `TaskPolicy` solo permiten acceder a los proyectos y tareas cuyo dueño es el usuario autenticado. Un invitado recibe `401`; otro usuario recibe `403` («No tienes permiso para realizar esta acción.»); una tarea que no pertenece al proyecto de la URL recibe `404` («Recurso no encontrado.»).
+- **Proyecto** (`name` obligatorio, máx. 255; `description` opcional, máx. 2000). Respuesta:
 
 ```json
 {
   "data": {
     "id": 1,
-    "name": "Ana Pérez",
-    "email": "ana@ejemplo.com",
-    "friend_code": "PD-BASK-4WAC"
+    "name": "Rediseño web",
+    "description": "Nueva web del estudio.",
+    "tasks_count": 2,
+    "approved_tasks_count": 1,
+    "created_at": "2026-12-28T20:00:00+00:00",
+    "updated_at": "2026-12-28T20:30:00+00:00"
   }
 }
 ```
+
+- **Tarea** (`title` obligatorio, máx. 255; `description` opcional, máx. 5000; `priority` en `low|medium|high`, por defecto `medium`; `due_date` opcional con formato `AAAA-MM-DD`; `status` en `todo|in_progress|in_review|approved`, por defecto `todo`). Respuesta:
+
+```json
+{
+  "data": {
+    "id": 7,
+    "project_id": 1,
+    "title": "Preparar wireframes",
+    "description": "Pantallas principales del tablero.",
+    "priority": "high",
+    "due_date": "2026-12-30",
+    "status": "in_progress",
+    "assignee": { "id": 1, "name": "Ana Pérez" },
+    "approved_at": null,
+    "created_at": "2026-12-28T20:10:00+00:00",
+    "updated_at": "2026-12-28T20:10:00+00:00"
+  }
+}
+```
+
+- **Responsable:** al crear una tarea se asigna siempre al dueño del proyecto; cualquier `assignee_id` enviado por el cliente se ignora. `tasks.assignee_id` es nullable con `nullOnDelete`: si se borra el usuario responsable, la tarea permanece en el proyecto con `"assignee": null` y la UI muestra **«Sin responsable»**.
+- **Estados y aprobación del dueño:** etiquetas en la UI: `todo` → Por hacer, `in_progress` → En proceso, `in_review` → En revisión, `approved` → Aprobada. Si el dueño elige «En revisión» en una tarea suya, el servidor la guarda como **Aprobada** y marca `approved_at`; si sale de Aprobada, `approved_at` se limpia. En una tarea **sin responsable**, «En revisión» se conserva tal cual (no se aprueba sola); «Aprobada» sí se puede elegir directamente.
+- **Borrado:** eliminar un proyecto borra sus tareas en cascada. La UI siempre pide confirmación antes de borrar un proyecto o una tarea.
+- **Preparado para miembros:** la tabla `project_user` (vacía y sin endpoints en esta fase) y `tasks.assignee_id` ya existen para añadir compañeros y asignarles tareas más adelante sin rehacer las tablas.
 
 ### Registro e inicio de sesión
 
@@ -145,7 +199,7 @@ Las respuestas de usuario usan la envoltura estándar de Laravel:
 - **Login** (`POST /api/login`): `email` y `password`. Credenciales incorrectas → `422` con el mensaje genérico «Estas credenciales no coinciden con nuestros registros.». Al acertar se regenera la sesión.
 - **Logout** (`POST /api/logout`): cierra la sesión del guard `web`, la invalida y regenera el token CSRF.
 - **Usuario actual** (`GET /api/user`): devuelve `id`, `name`, `email` y `friend_code`. Nunca devuelve la contraseña ni tokens.
-- **Mensajes en español:** `APP_LOCALE=es` y archivos `lang/es/validation.php` y `lang/es/auth.php`; el `401` también responde en español.
+- **Mensajes en español:** `APP_LOCALE=es` y archivos `lang/es/validation.php` y `lang/es/auth.php`; los errores `401`, `403` y `404` de la API también responden en español.
 - **Validación:** siempre en el backend con Form Requests; el frontend muestra los mensajes devueltos por la API.
 
 ### Límite de intentos
@@ -161,11 +215,11 @@ Las respuestas de usuario usan la envoltura estándar de Laravel:
 
 ### Autenticación SPA con cookies (sin tokens Bearer)
 
-1. Antes de cada POST, el frontend llama a `ensureCsrfCookie()` (`GET /sanctum/csrf-cookie` en la raíz del backend, no bajo `/api`).
+1. Antes de cada POST/PUT/PATCH/DELETE, el frontend llama a `ensureCsrfCookie()` (`GET /sanctum/csrf-cookie` en la raíz del backend, no bajo `/api`).
 2. Axios envía las cookies (`withCredentials: true`) y la cabecera `X-XSRF-TOKEN` (`withXSRFToken: true`) en las peticiones a `api/*`.
 3. Sanctum reconoce el origen `http://localhost:5173` como stateful y Laravel inicia la sesión.
 4. El usuario solo se guarda en memoria (Pinia). No se usa `localStorage` ni `sessionStorage`; al recargar se recupera con `GET /api/user`.
-5. Si la sesión caduca, la API responde `401`; si el token CSRF caduca, `419` (el frontend pide un mensaje para recargar).
+5. Si la sesión caduca, la API responde `401` y la app vuelve al login; si el token CSRF caduca, `419` (el frontend pide recargar).
 
 ## Comandos útiles
 
@@ -193,5 +247,6 @@ npm run preview   # sirve el build
 - **"API sin respuesta":** el backend no está corriendo o `VITE_API_URL` apunta a una URL incorrecta. Arranca `php artisan serve` y revisa `frontend/.env`.
 - **Error 429 al registrarse o iniciar sesión:** es el límite de intentos. Espera el tiempo que indica `Retry-After` (como máximo un minuto) antes de reintentar.
 - **Error 419:** el token CSRF caducó; recarga la página e inténtalo de nuevo.
+- **Error 403 o 404 en proyectos/tareas:** solo puedes ver y modificar tus propios proyectos; si abres un proyecto que no existe o ya se borró, la vista muestra el error con opciones para reintentar o volver.
 - **Errores de CORS o cookies:** confirma que abres la app en `http://localhost:5173`, que la API está en `http://localhost:8000` y ejecuta `php artisan config:clear` después de tocar `.env`.
 - **Puerto ocupado:** Vite usa el puerto `5173` con `strictPort: true`. Libera el puerto o cámbialo en `vite.config.js` junto con `FRONTEND_URL` y `SANCTUM_STATEFUL_DOMAINS`.

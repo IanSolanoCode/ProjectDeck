@@ -25,6 +25,34 @@ const api = axios.create({
   },
 })
 
+let unauthorizedHandler = null
+
+/**
+ * Registra qué hacer cuando una petición protegida responde 401 (sesión caducada).
+ * Se configura en main.js para no acoplar este servicio al router ni a Pinia.
+ */
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error.response?.status
+    const url = error.config?.url ?? ''
+
+    // /user es la comprobación inicial de sesión y /logout ya se maneja en el store.
+    const isSessionCheck = url.endsWith('/user')
+    const isLogout = url.endsWith('/logout')
+
+    if (status === 401 && unauthorizedHandler && !isSessionCheck && !isLogout) {
+      unauthorizedHandler(error)
+    }
+
+    return Promise.reject(error)
+  },
+)
+
 /**
  * Pide a Sanctum la cookie XSRF-TOKEN. Hay que llamarla antes de cualquier
  * POST, PUT, PATCH o DELETE: axios reenviará su valor como X-XSRF-TOKEN.

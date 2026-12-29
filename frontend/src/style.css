@@ -168,6 +168,22 @@ code {
   background: var(--surface);
 }
 
+.button--danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff8f8;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: #8a2626;
+}
+
+.button--sm {
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+}
+
 .text-link {
   border-radius: 4px;
   color: var(--brand-strong);
@@ -181,10 +197,15 @@ code {
   text-decoration-color: currentColor;
 }
 
-.auth-form {
+.auth-form,
+.form-stack {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+body.modal-open {
+  overflow: hidden;
 }
 
 .auth-alert {

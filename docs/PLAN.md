@@ -36,22 +36,24 @@ Estas reglas son permanentes y aplican a todas las fases en las que sean relevan
 
 ### Fase 2: Proyectos y tareas
 
-- CRUD de proyectos y de tareas dentro de cada proyecto.
-- El dueño del proyecto elige qué compañeros participan en él y asigna las tareas.
-- Los miembros ven todas las tareas del proyecto, pero solo pueden mover las suyas.
-- Modelo de estados (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) con sus reglas de aprobación y devolución con comentario; las tareas del dueño pasan directo a **Aprobada**.
-- Endpoints, validaciones, permisos y pruebas en el backend; vistas mínimas en el frontend.
+- CRUD completo de proyectos y de tareas dentro de cada proyecto, en la API y en Vue.
+- Tareas con título, descripción, prioridad (baja, media, alta), fecha límite opcional, responsable y estado.
+- En esta fase **solo el dueño** ve y modifica sus proyectos y es el responsable de las tareas. La base de datos ya incluye `project_user` (miembros) y `tasks.assignee_id` nullable con `nullOnDelete`; una tarea puede quedar como «Sin responsable».
+- Estados (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) con selector; las tareas del dueño pasan directo a **Aprobada**. El resto de reglas de aprobación con comentario y de miembros se completan en las fases siguientes.
+- Permisos con Policies y pruebas de que un usuario no puede ver ni modificar lo de otro.
+- **Fuera de alcance en esta fase:** tablero Kanban con arrastrar y soltar (fase 3), gestión de compañeros y asignación de tareas a miembros (fase 4), Google (fase 5).
 
 ### Fase 3: Tablero Kanban
 
 - Tablero con las cuatro columnas de estado y arrastrar y soltar.
-- El movimiento respeta los permisos y las transiciones definidas en la fase 2: los miembros solo mueven sus tareas; el dueño aprueba o devuelve a **En proceso** con un comentario.
+- El movimiento respeta los permisos y las reglas de estado: el dueño aprueba o devuelve a **En proceso** con un comentario cuando haya tareas de miembros, y las tareas del dueño siguen pasando directo a **Aprobada**.
 
 ### Fase 4: Equipos
 
 - Cada usuario comparte su código desde el perfil y puede regenerarlo (el código anterior deja de servir).
 - Quien ingresa un código válido agrega a ese usuario como compañero sin aprobación; la relación es mutua y se puede eliminar.
-- Gestión de compañeros en el frontend y de miembros por proyecto (si alguna parte no quedó cubierta en la fase 2).
+- El dueño elige qué compañeros participan en cada proyecto y les asigna tareas; los miembros ven todas las tareas del proyecto y solo mueven las suyas. Las Policies, `project_user` y `tasks.assignee_id` ya están preparados para ello.
+- Gestión de compañeros y de miembros por proyecto en el frontend; comentarios de aprobación/devolución si no quedaron cubiertos en la fase 3.
 
 ### Fase 5: Google y despliegue
 

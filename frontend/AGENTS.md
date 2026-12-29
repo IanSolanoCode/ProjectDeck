@@ -39,6 +39,8 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - Copy en español, sentence case y orientado a la persona usuaria. Sin etiquetas de fase, números de fase ni notas internas de desarrollo.
 - Tokens de color, tipografía y espaciado en `src/style.css` (`--ink`, `--brand`, `--done`, etc.). Fuentes locales Bricolage Grotesque y JetBrains Mono. Estilos `scoped` por componente; no añadir frameworks CSS.
 - Reutilizar los componentes y el lenguaje visual existente (tarjetas, columnas del tablero, badges) antes de crear nuevos.
+- Estados de carga, vacío y error con `StatePanel`; formularios en modales con `ModalDialog`; cualquier borrado pide confirmación explícita con `ConfirmDialog`.
+- Los selectores de estado muestran siempre el estado que devuelve el servidor (por ejemplo, «En revisión» → «Aprobada» en tareas del dueño) y vuelven al valor actual mientras la petición está en curso.
 - Formularios: `<label>` asociado a cada campo, atributos `autocomplete` correctos, `aria-invalid` y `aria-describedby` en campos con error, errores junto al campo, resumen con `role="alert"`, botón deshabilitado mientras envía y foco visible.
 - Responsive desde 320 px (sin scroll horizontal), contraste suficiente y respeto por `prefers-reduced-motion`.
 - Usar componentes semánticos (`<header>`, `<main>`, `<nav>`, `<section>`, `<form>`) y un solo `<h1>` por vista.
