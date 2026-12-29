@@ -16,12 +16,11 @@ class ProjectPolicy
     }
 
     /**
-     * En esta fase solo el dueño ve sus proyectos.
-     * En la fase de Equipos se ampliará para permitir también a los miembros.
+     * El dueño y los miembros del proyecto pueden verlo (y sus tareas).
      */
     public function view(User $user, Project $project): bool
     {
-        return $project->owner_id === $user->id;
+        return $project->owner_id === $user->id || $project->isMember($user);
     }
 
     public function create(User $user): bool
@@ -35,6 +34,14 @@ class ProjectPolicy
     }
 
     public function delete(User $user, Project $project): bool
+    {
+        return $project->owner_id === $user->id;
+    }
+
+    /**
+     * Agregar o quitar miembros es decisión exclusiva del dueño.
+     */
+    public function manageMembers(User $user, Project $project): bool
     {
         return $project->owner_id === $user->id;
     }

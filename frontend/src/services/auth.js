@@ -29,6 +29,16 @@ export async function logout() {
 }
 
 /**
+ * Regenera el código de compañero del usuario actual. El anterior deja de funcionar.
+ */
+export async function regenerateFriendCode() {
+  await ensureCsrfCookie()
+  const { data } = await api.post('/friend-code/regenerate')
+
+  return data.data
+}
+
+/**
  * Devuelve el usuario de la sesión actual o lanza 401 si no hay sesión.
  */
 export async function fetchCurrentUser() {

@@ -9,11 +9,11 @@ use App\Models\User;
 class TaskPolicy
 {
     /**
-     * En esta fase solo el dueño del proyecto puede ver sus tareas.
+     * El dueño y los miembros del proyecto pueden ver todas sus tareas.
      */
     public function view(User $user, Task $task): bool
     {
-        return $task->project->owner_id === $user->id;
+        return $task->project->owner_id === $user->id || $task->project->isMember($user);
     }
 
     public function create(User $user, Project $project): bool

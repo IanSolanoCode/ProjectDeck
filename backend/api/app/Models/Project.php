@@ -38,6 +38,22 @@ class Project extends Model
     }
 
     /**
+     * Indica si el usuario participa como miembro (el dueño no está en project_user).
+     */
+    public function isMember(User $user): bool
+    {
+        if ($this->owner_id === $user->id) {
+            return false;
+        }
+
+        if ($this->relationLoaded('members')) {
+            return $this->members->contains('id', $user->id);
+        }
+
+        return $this->members()->whereKey($user->id)->exists();
+    }
+
+    /**
      * @return HasMany<Task, $this>
      */
     public function tasks(): HasMany

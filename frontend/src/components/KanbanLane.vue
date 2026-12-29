@@ -14,6 +14,9 @@ const props = defineProps({
   updatingTaskId: { type: [Number, String, null], default: null },
   statusErrorTaskId: { type: [Number, String, null], default: null },
   statusError: { type: String, default: '' },
+  /** (task) => boolean: si esta tarjeta se puede mover en el tablero */
+  canMove: { type: Function, required: true },
+  canManage: { type: Boolean, default: true },
 })
 
 const emit = defineEmits([
@@ -72,6 +75,8 @@ const tone = computed(() => props.status.replace(/_/g, '-'))
           :task="task"
           :updating="updatingTaskId === task.id"
           :error="statusErrorTaskId === task.id ? statusError : ''"
+          :can-move="canMove(task)"
+          :can-manage="canManage"
           @edit="emit('edit', task)"
           @delete="emit('delete', task)"
           @status-change="emit('status-change', task, $event)"

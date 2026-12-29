@@ -4,6 +4,7 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import KanbanBoard from '../components/KanbanBoard.vue'
 import ProjectFormModal from '../components/ProjectFormModal.vue'
+import ProjectMembers from '../components/ProjectMembers.vue'
 import StatePanel from '../components/StatePanel.vue'
 import TaskFormModal from '../components/TaskFormModal.vue'
 import { useProjectsStore } from '../stores/projects'
@@ -25,6 +26,8 @@ const projectToDelete = ref(false)
 const approvedCount = computed(
   () => tasks.tasks.filter((task) => task.status === 'approved').length,
 )
+
+const isOwner = computed(() => projects.currentProject?.role === 'owner')
 
 watch(
   projectId,
@@ -172,9 +175,12 @@ async function confirmDeleteTask() {
           <p v-else class="project-header__description project-header__description--empty">
             Este proyecto no tiene descripción.
           </p>
+          <p v-if="!isOwner && projects.currentProject.owner" class="project-header__shared">
+            Compartido contigo por {{ projects.currentProject.owner.name }}
+          </p>
         </div>
 
-        <div class="project-header__actions">
+        <div v-if="isOwner" class="project-header__actions">
           <button type="button" class="button button--ghost" @click="openProjectEdit">
             Editar proyecto
           </button>
@@ -188,6 +194,8 @@ async function confirmDeleteTask() {
         </div>
       </header>
 
+      <ProjectMembers :project="projects.currentProject" />
+
       <section class="tasks-section" aria-labelledby="tasks-title">
         <header class="tasks-section__header">
           <div class="tasks-section__heading">
@@ -200,7 +208,12 @@ async function confirmDeleteTask() {
             </span>
           </div>
 
-          <button type="button" class="button button--primary" @click="openTaskCreate">
+          <button
+            v-if="isOwner"
+            type="button"
+            class="button button--primary"
+            @click="openTaskCreate"
+          >
             <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path
                 d="M8 3v10M3 8h10"
@@ -236,16 +249,26 @@ async function confirmDeleteTask() {
             <div>
               <p class="tasks-empty__title">Este proyecto todavía no tiene tareas</p>
               <p class="tasks-empty__text">
-                Crea la primera tarea y arrástrala entre carriles cuando quieras.
+                {{
+                  isOwner
+                    ? 'Crea la primera tarea y arrástrala entre carriles cuando quieras.'
+                    : 'Cuando el dueño cree tareas, aparecerán aquí.'
+                }}
               </p>
             </div>
-            <button type="button" class="button button--primary" @click="openTaskCreate">
+            <button
+              v-if="isOwner"
+              type="button"
+              class="button button--primary"
+              @click="openTaskCreate"
+            >
               Crear la primera tarea
             </button>
           </div>
 
           <KanbanBoard
             :project-id="projects.currentProject.id"
+            :role="projects.currentProject.role"
             @edit="openTaskEdit"
             @delete="askDeleteTask"
           />
@@ -356,6 +379,13 @@ async function confirmDeleteTask() {
 .project-header__description--empty {
   color: var(--muted);
   font-style: italic;
+}
+
+.project-header__shared {
+  margin-top: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--brand-strong);
 }
 
 .project-header__actions {

@@ -30,3 +30,15 @@ export async function deleteProject(id) {
   await ensureCsrfCookie()
   await api.delete(`/projects/${id}`)
 }
+
+export async function addProjectMember(projectId, userId) {
+  await ensureCsrfCookie()
+  const { data } = await api.post(`/projects/${projectId}/members`, { user_id: userId })
+
+  return data.data
+}
+
+export async function removeProjectMember(projectId, userId) {
+  await ensureCsrfCookie()
+  await api.delete(`/projects/${projectId}/members/${userId}`)
+}

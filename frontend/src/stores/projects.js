@@ -2,10 +2,12 @@ import { ref } from 'vue'
 import { defineStore } from 'pinia'
 import { normalizeApiError } from '../services/api'
 import {
+  addProjectMember as addProjectMemberRequest,
   createProject as createProjectRequest,
   deleteProject as deleteProjectRequest,
   fetchProject as fetchProjectRequest,
   fetchProjects as fetchProjectsRequest,
+  removeProjectMember as removeProjectMemberRequest,
   updateProject as updateProjectRequest,
 } from '../services/projects'
 
@@ -16,12 +18,19 @@ export const useProjectsStore = defineStore('projects', () => {
   const loadingProject = ref(false)
   const saving = ref(false)
   const deleting = ref(false)
+  const addingMember = ref(false)
+  const removingMemberId = ref(null)
+  const memberError = ref('')
   const errorMessage = ref('')
   const fieldErrors = ref({})
 
   function clearErrors() {
     errorMessage.value = ''
     fieldErrors.value = {}
+  }
+
+  function clearMemberError() {
+    memberError.value = ''
   }
 
   function applyApiError(error) {
@@ -142,6 +151,50 @@ export const useProjectsStore = defineStore('projects', () => {
     }
   }
 
+  async function addMember(projectId, userId) {
+    clearMemberError()
+    addingMember.value = true
+
+    try {
+      const project = await addProjectMemberRequest(projectId, userId)
+      upsertProject(project)
+      currentProject.value = project
+
+      return project
+    } catch (error) {
+      const normalized = normalizeApiError(error)
+      memberError.value = normalized.fieldErrors.user_id?.[0] ?? normalized.message
+
+      return null
+    } finally {
+      addingMember.value = false
+    }
+  }
+
+  async function removeMember(projectId, userId) {
+    clearMemberError()
+    removingMemberId.value = userId
+
+    try {
+      await removeProjectMemberRequest(projectId, userId)
+
+      // El backend quita al miembro y deja sus tareas "Sin responsable":
+      // recargamos el proyecto para reflejar la lista y los contadores reales.
+      const project = await fetchProjectRequest(projectId)
+      upsertProject(project)
+      currentProject.value = project
+
+      return true
+    } catch (error) {
+      const normalized = normalizeApiError(error)
+      memberError.value = normalized.fieldErrors.user_id?.[0] ?? normalized.message
+
+      return false
+    } finally {
+      removingMemberId.value = null
+    }
+  }
+
   return {
     projects,
     currentProject,
@@ -149,13 +202,19 @@ export const useProjectsStore = defineStore('projects', () => {
     loadingProject,
     saving,
     deleting,
+    addingMember,
+    removingMemberId,
+    memberError,
     errorMessage,
     fieldErrors,
     clearErrors,
+    clearMemberError,
     fetchProjects,
     fetchProject,
     createProject,
     updateProject,
     deleteProject,
+    addMember,
+    removeMember,
   }
 })

@@ -1,29 +1,30 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import FormField from '../components/FormField.vue'
+import StatePanel from '../components/StatePanel.vue'
 import { useAuthStore } from '../stores/auth'
+import { useCompanionsStore } from '../stores/companions'
 
 const auth = useAuthStore()
+const companions = useCompanionsStore()
 const router = useRouter()
 
 const copyStatus = ref('idle') // idle | copied | failed
 let copyTimer = null
 
+const code = ref('')
+const showRegenerateDialog = ref(false)
+const regenerateNotice = ref(false)
+let regenerateTimer = null
+const companionToRemove = ref(null)
+
 const user = computed(() => auth.user ?? { name: '', email: '', friend_code: '' })
 
 const firstName = computed(() => user.value.name.trim().split(/\s+/)[0] || 'de nuevo')
 
-const initials = computed(() => {
-  const parts = user.value.name.trim().split(/\s+/).filter(Boolean)
-
-  if (parts.length === 0) {
-    return 'PD'
-  }
-
-  const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2)
-
-  return letters.toUpperCase()
-})
+const initials = computed(() => initialsOf(user.value.name))
 
 const copyAnnouncement = computed(() => {
   if (copyStatus.value === 'copied') {
@@ -39,11 +40,26 @@ const copyAnnouncement = computed(() => {
 
 onMounted(() => {
   auth.clearErrors()
+  companions.clearFeedback()
+  companions.fetchCompanions()
 })
 
 onBeforeUnmount(() => {
   clearTimeout(copyTimer)
+  clearTimeout(regenerateTimer)
 })
+
+function initialsOf(name) {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean)
+
+  if (parts.length === 0) {
+    return '?'
+  }
+
+  const letters = parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2)
+
+  return letters.toUpperCase()
+}
 
 async function copyFriendCode() {
   clearTimeout(copyTimer)
@@ -58,6 +74,67 @@ async function copyFriendCode() {
   copyTimer = setTimeout(() => {
     copyStatus.value = 'idle'
   }, 2400)
+}
+
+function openRegenerateDialog() {
+  auth.clearErrors()
+  showRegenerateDialog.value = true
+}
+
+function cancelRegenerateDialog() {
+  if (auth.regeneratingCode) {
+    return
+  }
+
+  showRegenerateDialog.value = false
+  auth.clearErrors()
+}
+
+async function confirmRegenerate() {
+  const ok = await auth.regenerateFriendCode()
+
+  if (ok) {
+    showRegenerateDialog.value = false
+    regenerateNotice.value = true
+    clearTimeout(regenerateTimer)
+    regenerateTimer = setTimeout(() => {
+      regenerateNotice.value = false
+    }, 3500)
+  }
+}
+
+async function handleAddCompanion() {
+  const added = await companions.addCompanion(code.value)
+
+  if (added) {
+    code.value = ''
+  }
+}
+
+function askRemoveCompanion(companion) {
+  companions.clearErrors()
+  companionToRemove.value = companion
+}
+
+function cancelRemoveCompanion() {
+  if (companions.removingId !== null) {
+    return
+  }
+
+  companionToRemove.value = null
+  companions.clearErrors()
+}
+
+async function confirmRemoveCompanion() {
+  if (!companionToRemove.value) {
+    return
+  }
+
+  const ok = await companions.removeCompanion(companionToRemove.value.id)
+
+  if (ok) {
+    companionToRemove.value = null
+  }
 }
 
 async function handleLogout() {
@@ -118,7 +195,7 @@ async function handleLogout() {
           <h2 id="friend-code-title" class="friend-card__title">Tu código de compañero</h2>
           <p class="friend-card__text">
             Es único y personal. Compártelo solo con personas de confianza: con él pueden
-            identificarte dentro de ProjectDeck.
+            agregarte como compañero.
           </p>
         </div>
 
@@ -147,14 +224,127 @@ async function handleLogout() {
             {{ copyStatus === 'copied' ? 'Copiado' : 'Copiar código' }}
           </button>
 
+          <button
+            type="button"
+            class="friend-card__regenerate"
+            :disabled="auth.regeneratingCode"
+            @click="openRegenerateDialog"
+          >
+            Regenerar código
+          </button>
+
           <span v-if="copyStatus === 'failed'" class="friend-card__status">
             No se pudo copiar. Selecciona el código y cópialo a mano.
           </span>
         </div>
 
+        <p v-if="regenerateNotice" class="friend-card__notice" role="status">
+          Código regenerado. El anterior ya no funciona.
+        </p>
+
         <span class="sr-only" role="status" aria-live="polite">{{ copyAnnouncement }}</span>
       </section>
     </div>
+
+    <section class="companions-card" aria-labelledby="companions-title">
+      <header class="companions-card__header">
+        <h2 id="companions-title" class="companions-card__title">Tus compañeros</h2>
+        <p class="companions-card__lead">
+          Agrega a alguien con su código de compañero. La relación es mutua y no necesita
+          aprobación: los dos os veréis en vuestras listas y podréis invitaros a proyectos.
+        </p>
+      </header>
+
+      <form class="companions-form" novalidate @submit.prevent="handleAddCompanion">
+        <FormField
+          id="companion-code"
+          v-model="code"
+          label="Código de compañero"
+          placeholder="PD-XXXX-XXXX"
+          autocomplete="off"
+          :maxlength="24"
+          :error="companions.fieldErrors.code?.[0] ?? ''"
+        />
+        <button
+          type="submit"
+          class="button button--primary companions-form__submit"
+          :disabled="companions.saving"
+        >
+          {{ companions.saving ? 'Agregando…' : 'Agregar compañero' }}
+        </button>
+      </form>
+
+      <p v-if="companions.errorMessage" class="auth-alert" role="alert">
+        {{ companions.errorMessage }}
+      </p>
+      <p v-if="companions.successMessage" class="companions-success" role="status">
+        {{ companions.successMessage }}
+      </p>
+
+      <div class="companions-card__list">
+        <StatePanel
+          v-if="companions.loading"
+          tone="loading"
+          title="Cargando tus compañeros…"
+          text="Un momento mientras recuperamos tu lista."
+        />
+
+        <StatePanel
+          v-else-if="companions.loadError"
+          tone="error"
+          title="No pudimos cargar tus compañeros"
+          :text="companions.loadError"
+        >
+          <button type="button" class="button button--primary" @click="companions.fetchCompanions()">
+            Reintentar
+          </button>
+        </StatePanel>
+
+        <p v-else-if="companions.companions.length === 0" class="companions-empty">
+          Aún no tienes compañeros. Comparte tu código y agrega a alguien con el suyo para
+          empezar.
+        </p>
+
+        <ul v-else class="companions-list">
+          <li v-for="companion in companions.companions" :key="companion.id" class="companion">
+            <span class="companion__avatar" aria-hidden="true">{{ initialsOf(companion.name) }}</span>
+            <p class="companion__name">{{ companion.name }}</p>
+            <button
+              type="button"
+              class="button button--ghost button--sm companion__remove"
+              :disabled="companions.removingId === companion.id"
+              @click="askRemoveCompanion(companion)"
+            >
+              {{ companions.removingId === companion.id ? 'Quitando…' : 'Quitar' }}
+            </button>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <ConfirmDialog
+      v-if="showRegenerateDialog"
+      title="Regenerar código de compañero"
+      message="Si regeneras tu código, el anterior dejará de funcionar de inmediato. Tus compañeros actuales, tus proyectos y tus tareas no cambian."
+      confirm-label="Regenerar código"
+      busy-label="Regenerando…"
+      :busy="auth.regeneratingCode"
+      :error="auth.errorMessage"
+      @confirm="confirmRegenerate"
+      @cancel="cancelRegenerateDialog"
+    />
+
+    <ConfirmDialog
+      v-if="companionToRemove"
+      title="Quitar compañero"
+      :message="`¿Quitar a ${companionToRemove.name} de tus compañeros? La relación es mutua: ${companionToRemove.name} saldrá de tus proyectos y tú de los suyos. Las tareas que tuviera asignadas en esos proyectos quedarán «Sin responsable».`"
+      confirm-label="Quitar compañero"
+      busy-label="Quitando…"
+      :busy="companions.removingId === companionToRemove.id"
+      :error="companions.errorMessage"
+      @confirm="confirmRemoveCompanion"
+      @cancel="cancelRemoveCompanion"
+    />
   </div>
 </template>
 
@@ -322,7 +512,7 @@ async function handleLogout() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 12px;
+  gap: 10px;
   margin-top: auto;
 }
 
@@ -351,7 +541,8 @@ async function handleLogout() {
   transform: translateY(1px);
 }
 
-.friend-card__copy:focus-visible {
+.friend-card__copy:focus-visible,
+.friend-card__regenerate:focus-visible {
   outline: 2px solid #7ea2ff;
   outline-offset: 3px;
 }
@@ -361,15 +552,195 @@ async function handleLogout() {
   height: 15px;
 }
 
+.friend-card__regenerate {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 15px;
+  border: 1px solid rgba(231, 238, 248, 0.38);
+  border-radius: 10px;
+  background: transparent;
+  color: #e7eef8;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.friend-card__regenerate:hover:not(:disabled) {
+  border-color: rgba(231, 238, 248, 0.65);
+  background: rgba(231, 238, 248, 0.12);
+}
+
+.friend-card__regenerate:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
 .friend-card__status {
   font-size: 0.82rem;
   line-height: 1.4;
   color: #f3c266;
 }
 
+.friend-card__notice {
+  margin: -6px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #8fe3c0;
+}
+
+.companions-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(20px, 2.6vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+  box-shadow: 0 18px 36px -30px rgba(19, 35, 60, 0.4);
+}
+
+.companions-card__title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.companions-card__lead {
+  max-width: 72ch;
+  margin-top: 6px;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.companions-form {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.companions-form :deep(.field) {
+  flex: 1;
+  min-width: 0;
+}
+
+.companions-form :deep(#companion-code) {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.companions-form__submit {
+  flex-shrink: 0;
+  margin-top: 27px;
+  padding-block: 10px;
+}
+
+.companions-success {
+  padding: 10px 13px;
+  border: 1px solid #bfe6d5;
+  border-radius: 10px;
+  background: var(--done-soft);
+  color: #0b5c40;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.companions-card__list {
+  min-width: 0;
+}
+
+.companions-empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed #b9c9dc;
+  border-radius: 14px;
+  background: rgba(248, 250, 253, 0.84);
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.companions-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #e1e9f2;
+  border-radius: 14px;
+  list-style: none;
+}
+
+.companion {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  background: #ffffff;
+}
+
+.companion + .companion {
+  border-top: 1px solid #e1e9f2;
+}
+
+.companion__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.companion__name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.companion__remove {
+  flex-shrink: 0;
+  border-color: #efc4c4;
+  color: var(--danger);
+}
+
+.companion__remove:hover:not(:disabled) {
+  border-color: #e4b0b0;
+  background: var(--danger-soft);
+}
+
 @media (max-width: 820px) {
   .profile__grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .companions-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .companions-form__submit {
+    width: 100%;
+    margin-top: 0;
   }
 }
 </style>

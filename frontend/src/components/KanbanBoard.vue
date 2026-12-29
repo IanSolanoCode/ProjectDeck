@@ -5,11 +5,21 @@ import { useTasksStore } from '../stores/tasks'
 
 const props = defineProps({
   projectId: { type: [Number, String], required: true },
+  /** owner | member */
+  role: { type: String, default: 'owner' },
 })
 
 const emit = defineEmits(['edit', 'delete'])
 
 const tasks = useTasksStore()
+
+const isOwner = computed(() => props.role === 'owner')
+
+// En esta parte (A) solo el dueño puede mover y gestionar tareas.
+// La Parte B habilitará al miembro mover sus propias tareas.
+function canMoveTask() {
+  return isOwner.value
+}
 
 const STATUSES = ['todo', 'in_progress', 'in_review', 'approved']
 
@@ -25,7 +35,12 @@ const isDragging = ref(false)
 let dragStartState = null
 
 const dragDisabled = computed(
-  () => Boolean(tasks.movingTaskId) || tasks.saving || tasks.deleting || tasks.loading,
+  () =>
+    !isOwner.value ||
+    Boolean(tasks.movingTaskId) ||
+    tasks.saving ||
+    tasks.deleting ||
+    tasks.loading,
 )
 
 const doneCount = computed(() => columns.in_review.length + columns.approved.length)
@@ -137,9 +152,12 @@ function onStatusChange(task, status) {
         <span class="kanban__spinner" aria-hidden="true"></span>
         Guardando cambios…
       </p>
-      <p v-else class="kanban__help">
+      <p v-else-if="isOwner" class="kanban__help">
         Arrastra desde el asa <span class="kanban__grip" aria-hidden="true">⠿</span> para mover
         o reordenar. También puedes cambiar el estado con el selector.
+      </p>
+      <p v-else class="kanban__help">
+        Puedes ver el tablero completo. Solo el dueño puede mover y gestionar las tareas.
       </p>
     </div>
 
@@ -158,6 +176,8 @@ function onStatusChange(task, status) {
           :updating-task-id="tasks.updatingStatusId"
           :status-error-task-id="tasks.statusErrorTaskId"
           :status-error="tasks.statusError"
+          :can-move="canMoveTask"
+          :can-manage="isOwner"
           @start="onDragStart"
           @end="onDragEnd"
           @edit="emit('edit', $event)"
@@ -176,6 +196,8 @@ function onStatusChange(task, status) {
           :updating-task-id="tasks.updatingStatusId"
           :status-error-task-id="tasks.statusErrorTaskId"
           :status-error="tasks.statusError"
+          :can-move="canMoveTask"
+          :can-manage="isOwner"
           @start="onDragStart"
           @end="onDragEnd"
           @edit="emit('edit', $event)"
@@ -205,6 +227,8 @@ function onStatusChange(task, status) {
             :updating-task-id="tasks.updatingStatusId"
             :status-error-task-id="tasks.statusErrorTaskId"
             :status-error="tasks.statusError"
+            :can-move="canMoveTask"
+            :can-manage="isOwner"
             @start="onDragStart"
             @end="onDragEnd"
             @edit="emit('edit', $event)"
@@ -222,6 +246,8 @@ function onStatusChange(task, status) {
             :updating-task-id="tasks.updatingStatusId"
             :status-error-task-id="tasks.statusErrorTaskId"
             :status-error="tasks.statusError"
+            :can-move="canMoveTask"
+            :can-manage="isOwner"
             @start="onDragStart"
             @end="onDragEnd"
             @edit="emit('edit', $event)"

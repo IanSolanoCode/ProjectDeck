@@ -5,6 +5,7 @@ import {
   fetchCurrentUser,
   login as loginRequest,
   logout as logoutRequest,
+  regenerateFriendCode as regenerateFriendCodeRequest,
   register as registerRequest,
 } from '../services/auth'
 
@@ -13,6 +14,7 @@ export const useAuthStore = defineStore('auth', () => {
   const initialized = ref(false)
   const loading = ref(false)
   const submitting = ref(false)
+  const regeneratingCode = ref(false)
   const errorMessage = ref('')
   const fieldErrors = ref({})
 
@@ -95,6 +97,26 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * Regenera el código de compañero propio. El código anterior deja de funcionar.
+   */
+  async function regenerateFriendCode() {
+    clearErrors()
+    regeneratingCode.value = true
+
+    try {
+      user.value = await regenerateFriendCodeRequest()
+
+      return true
+    } catch (error) {
+      applyApiError(error)
+
+      return false
+    } finally {
+      regeneratingCode.value = false
+    }
+  }
+
+  /**
    * Limpia la sesión en el cliente cuando el backend responde 401.
    */
   function invalidateSession() {
@@ -130,6 +152,7 @@ export const useAuthStore = defineStore('auth', () => {
     initialized,
     loading,
     submitting,
+    regeneratingCode,
     errorMessage,
     fieldErrors,
     isAuthenticated,
@@ -137,6 +160,7 @@ export const useAuthStore = defineStore('auth', () => {
     register,
     login,
     logout,
+    regenerateFriendCode,
     invalidateSession,
     clearErrors,
   }

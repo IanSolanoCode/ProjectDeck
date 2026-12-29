@@ -8,6 +8,7 @@ const props = defineProps({
   /** input | textarea | select */
   as: { type: String, default: 'input' },
   type: { type: String, default: 'text' },
+  placeholder: { type: String, default: '' },
   autocomplete: { type: String, default: 'off' },
   options: { type: Array, default: () => [] },
   rows: { type: Number, default: 4 },
@@ -52,6 +53,7 @@ const commonAttrs = computed(() => ({
       :value="modelValue"
       :rows="rows"
       :maxlength="maxlength"
+      :placeholder="placeholder"
       @input="emit('update:modelValue', $event.target.value)"
     ></textarea>
 
@@ -73,6 +75,7 @@ const commonAttrs = computed(() => ({
       :value="modelValue"
       :autocomplete="autocomplete"
       :maxlength="maxlength"
+      :placeholder="placeholder"
       @input="emit('update:modelValue', $event.target.value)"
     />
 

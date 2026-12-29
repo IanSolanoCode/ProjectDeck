@@ -2,7 +2,7 @@
 
 Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) para proyectos personales o de equipos pequeños.
 
-**Estado actual:** estructura base, autenticación con correo y contraseña, gestión de proyectos y tareas y **tablero Kanban con arrastrar y soltar** (ratón y táctil). Por ahora **solo el dueño** ve y modifica sus proyectos y es el responsable de las tareas. Todavía **no** incluye compañeros/miembros, comentarios de aprobación/devolución ni Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
+**Estado actual:** estructura base, autenticación, gestión de proyectos y tareas, tablero Kanban con arrastrar y soltar y **compañeros y miembros de proyecto (Parte A de Equipos)**. El dueño gestiona sus proyectos y miembros; los miembros ya pueden ver los proyectos donde participan y su tablero en solo lectura. Queda pendiente la **Parte B de Equipos** (asignar tareas a miembros, que los miembros muevan sus propias tareas, aprobación/devolución con comentarios) y Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
 
 ## Stack
 
@@ -24,30 +24,32 @@ ProjectDeck/
 │   └── PROGRESO.md              Hecho, pendiente y decisiones
 ├── backend/api/                 API Laravel (ver backend/api/AGENTS.md)
 │   ├── app/Enums/               TaskStatus, TaskPriority
-│   ├── app/Http/Controllers/Api/  AuthController, ProjectController, TaskController
-│   ├── app/Http/Requests/       Auth/, Store/Update Project y Task, MoveTaskRequest
-│   ├── app/Http/Resources/      UserResource, ProjectResource, TaskResource
+│   ├── app/Http/Controllers/Api/  Auth, Companion, FriendCode, Project, ProjectMember, Task
+│   ├── app/Http/Requests/       Auth/, Store/Update Project y Task, MoveTaskRequest,
+│   │                            StoreCompanionRequest, StoreProjectMemberRequest
+│   ├── app/Http/Resources/      UserResource, CompanionResource (solo id y nombre),
+│   │                            ProjectResource, TaskResource
 │   ├── app/Models/              User, Project, Task
 │   ├── app/Policies/            ProjectPolicy, TaskPolicy
-│   ├── app/Services/            FriendCodeGenerator, TaskWorkflow, TaskBoard (orden del tablero)
-│   ├── app/Providers/AppServiceProvider.php   Limitador del registro
+│   ├── app/Services/            FriendCodeGenerator, TaskWorkflow, TaskBoard, TeamService
+│   ├── app/Providers/AppServiceProvider.php   Limitadores de registro y compañeros
 │   ├── bootstrap/app.php        statefulApi() y errores 401/403/404 en español
 │   ├── config/cors.php          CORS con credenciales para el frontend
 │   ├── config/sanctum.php
 │   ├── lang/es/                 Mensajes de validación y autenticación
-│   ├── routes/api.php           health, auth, projects, tasks y /move
-│   ├── database/migrations/     users, projects, project_user, tasks (con position), cache, jobs, tokens
-│   └── tests/Feature/           Auth/, Projects/, Tasks/ (incluye TaskBoardTest)
+│   ├── routes/api.php           health, auth, companions, friend-code, projects, members, tasks y /move
+│   ├── database/migrations/     users, companions, projects, project_user, tasks (con position), cache, jobs, tokens
+│   └── tests/Feature/           Auth/, Projects/, Tasks/, Teams/ (Companion, FriendCode, ProjectMember, TeamAuthorization)
 └── frontend/                    SPA Vue (ver frontend/AGENTS.md)
     ├── src/
     │   ├── components/          AuthLayout, FormField, ModalDialog, ConfirmDialog, StatePanel,
-    │   │                        ProjectCard, ProjectFormModal, TaskFormModal, KanbanBoard,
-    │   │                        KanbanLane, KanbanCard, ...
+    │   │                        ProjectCard, ProjectFormModal, ProjectMembers, TaskFormModal,
+    │   │                        KanbanBoard, KanbanLane, KanbanCard, ...
     │   ├── constants/           tasks.js (estados, prioridades y etiquetas)
     │   ├── views/               HomeView, LoginView, RegisterView, ProfileView,
     │   │                        ProjectsView, ProjectDetailView
-    │   ├── stores/              auth.js, projects.js, tasks.js, health.js
-    │   ├── services/            api.js (axios + CSRF + 401), auth.js, projects.js, tasks.js, health.js
+    │   ├── stores/              auth.js, companions.js, projects.js, tasks.js, health.js
+    │   ├── services/            api.js (axios + CSRF + 401), auth.js, companions.js, projects.js, tasks.js, health.js
     │   ├── router/              index.js (rutas y guards)
     │   ├── App.vue              Navegación según la sesión
     │   └── main.js
@@ -119,9 +121,9 @@ npm run dev
 | `/` | Pública | Portada con el estado de la API y accesos a login/registro o a los proyectos |
 | `/registro` | Solo invitados | Crear cuenta; al terminar inicia sesión y lleva a `/proyectos` |
 | `/login` | Solo invitados | Iniciar sesión; admite `?redirect=` interno y por defecto lleva a `/proyectos` |
-| `/perfil` | Requiere sesión | Datos de la cuenta, código de compañero (con botón de copiar) y cerrar sesión |
-| `/proyectos` | Requiere sesión | Lista de proyectos propios con contadores; crear, editar y eliminar con confirmación |
-| `/proyectos/:id` | Requiere sesión | Tablero Kanban del proyecto: arrastrar y soltar entre carriles y para ordenar, selector de estado, crear/editar/eliminar tareas |
+| `/perfil` | Requiere sesión | Cuenta, código de compañero (copiar y regenerar), agregar/quitar compañeros por código y cerrar sesión |
+| `/proyectos` | Requiere sesión | Proyectos propios y «Compartidos contigo»; crear, editar y eliminar solo los propios |
+| `/proyectos/:id` | Requiere sesión | Tablero Kanban y panel de miembros. El dueño gestiona miembros y tareas; el miembro ve el tablero en solo lectura en esta parte |
 
 Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. Si un invitado entra a una ruta protegida, el guard lo envía a `/login?redirect=...`. La sesión se mantiene al recargar: al arrancar, la app pregunta a `GET /api/user` quién es el usuario (una sola vez). Si la sesión caduca usando la app, el interceptor de `401` limpia el usuario y vuelve al login.
 
@@ -154,7 +156,7 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 | `PATCH /api/projects/{project}/tasks/{task}/move` | Arrastrar y soltar: cuerpo `{ "status": "...", "position": 0 }`; devuelve **todo el tablero normalizado** | `200` |
 | `DELETE /api/projects/{project}/tasks/{task}` | Borrar la tarea y renumerar su carril | `204` |
 
-- **Permisos:** `ProjectPolicy` y `TaskPolicy` solo permiten acceder a los proyectos y tareas cuyo dueño es el usuario autenticado (`TaskPolicy::move` incluida). Un invitado recibe `401`; otro usuario recibe `403` («No tienes permiso para realizar esta acción.»); una tarea que no pertenece al proyecto de la URL recibe `404` («Recurso no encontrado.»).
+- **Permisos:** el dueño y los miembros del proyecto pueden ver el proyecto, sus miembros y todas sus tareas. En esta parte (A de Equipos) **solo el dueño** puede crear, editar, mover o borrar proyectos y tareas y gestionar miembros; el miembro tiene acceso de solo lectura (la Parte B le permitirá mover sus propias tareas). Un invitado recibe `401`; otro usuario recibe `403` («No tienes permiso para realizar esta acción.»); una tarea que no pertenece al proyecto de la URL recibe `404` («Recurso no encontrado.»).
 - **Proyecto** (`name` obligatorio, máx. 255; `description` opcional, máx. 2000). Respuesta:
 
 ```json
@@ -195,7 +197,27 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 - **Responsable:** al crear una tarea se asigna siempre al dueño del proyecto; cualquier `assignee_id` enviado por el cliente se ignora. `tasks.assignee_id` es nullable con `nullOnDelete`: si se borra el usuario responsable, la tarea permanece en el proyecto con `"assignee": null` y la UI muestra **«Sin responsable»**.
 - **Estados y aprobación del dueño:** etiquetas en la UI: `todo` → Por hacer, `in_progress` → En proceso, `in_review` → En revisión, `approved` → Aprobada. Si el dueño elige «En revisión» en una tarea suya, el servidor la guarda como **Aprobada** y marca `approved_at`; si sale de Aprobada, `approved_at` se limpia. En una tarea **sin responsable**, «En revisión» se conserva tal cual (no se aprueba sola); «Aprobada» sí se puede elegir directamente.
 - **Borrado:** eliminar un proyecto borra sus tareas en cascada. La UI siempre pide confirmación antes de borrar un proyecto o una tarea.
-- **Preparado para miembros:** la tabla `project_user` (vacía y sin endpoints en esta fase) y `tasks.assignee_id` ya existen para añadir compañeros y asignarles tareas más adelante sin rehacer las tablas. El tablero y `TaskPolicy::move` también están listos para que los miembros muevan solo sus tareas en la fase de Equipos.
+- **Preparado para miembros:** la tabla `project_user` ya se usa para los miembros del proyecto y `tasks.assignee_id` (nullable) está listo para asignar tareas a miembros en la Parte B. `ProjectResource` incluye `role` (`owner` | `member`), `owner` (`{id, name}`), `members_count` y `members` (`[{id, name}]`).
+
+### Compañeros y miembros (Parte A de Equipos)
+
+| Método y ruta | Acceso | Qué hace |
+|---|---|---|
+| `GET /api/companions` | auth | Lista mis compañeros (`[{ "id", "name" }]`) |
+| `POST /api/companions` | auth + `throttle:companions` | Body `{ "code": "PD-XXXX-XXXX" }`; agrega un compañero por su código y crea la relación mutua → `201` `{ "data": { "id", "name" } }` |
+| `DELETE /api/companions/{companion}` | auth | Elimina la relación mutua y hace la limpieza de proyectos/tareas → `204` |
+| `POST /api/friend-code/regenerate` | auth | Regenera mi `friend_code`; el anterior deja de funcionar → `200` con el usuario propio |
+| `POST /api/projects/{project}/members` | dueño | Body `{ "user_id": 7 }` (debe ser un compañero); agrega al miembro → `201` con el proyecto y sus `members` |
+| `DELETE /api/projects/{project}/members/{member}` | dueño, `->scoped()` | Quita al miembro del proyecto → `204` |
+
+- **Privacidad:** las respuestas de compañeros y miembros (incluidos `owner` y `members` de un proyecto) solo devuelven **`id` y `nombre`**, nunca el correo. El correo propio solo se muestra en el perfil y en `/api/user`.
+- **Relación mutua:** al agregar a alguien con su código se crean dos filas en `companions`, `(A, B)` y `(B, A)`; ambos se ven en su lista y no hace falta aprobación. El código se normaliza a mayúsculas y sin espacios. Errores `422` en español: formato inválido, código inexistente, código propio o «Ya son compañeros.».
+- **Límite de intentos:** `POST /api/companions` admite **10 intentos por minuto por usuario autenticado** (también cuenta los fallidos). El intento 11 responde `429` con `Retry-After` y mensaje en español.
+- **Regenerar código:** el código anterior deja de existir de inmediato; los compañeros actuales, proyectos y tareas no cambian.
+- **Miembros del proyecto:** solo el dueño agrega o quita; solo puede agregar a **sus compañeros actuales** (no a sí mismo, no a un no-compañero ni a alguien que ya es miembro → `422`). Quitar a un miembro solo afecta a ese proyecto.
+- **Limpieza al perder acceso:** al quitar un miembro de un proyecto, o al eliminar un compañero (limpieza **simétrica**: cada uno sale de los proyectos del otro donde era miembro), las tareas asignadas a quien sale quedan **«Sin responsable»** (`assignee_id = null`), conservando título, estado, posición y comentarios.
+- **Lista de proyectos:** `GET /api/projects` devuelve los proyectos propios y aquellos donde participo como miembro (`role: "member"`), con `owner: { id, name }`.
+- **Pendiente (Parte B):** asignar tareas a miembros, que los miembros muevan solo sus tareas, aprobación/devolución con comentarios obligatorios y restricciones de creación/edición/borrado para miembros (el backend ya bloquea estas últimas en la Parte A).
 
 ### Tablero Kanban (arrastrar y soltar)
 
@@ -259,7 +281,7 @@ npm run preview   # sirve el build
 
 - **La tarjeta muestra "Falta conectar MySQL" (HTTP 503):** la API funciona, pero no conecta con la base. Revisa `DB_PASSWORD` en `backend/api/.env`, que el servicio de MySQL esté activo y que la base `projectdeck` exista. Luego ejecuta `php artisan migrate` y pulsa **Comprobar de nuevo**.
 - **"API sin respuesta":** el backend no está corriendo o `VITE_API_URL` apunta a una URL incorrecta. Arranca `php artisan serve` y revisa `frontend/.env`.
-- **Error 429 al registrarse o iniciar sesión:** es el límite de intentos. Espera el tiempo que indica `Retry-After` (como máximo un minuto) antes de reintentar.
+- **Error 429 al registrarse, iniciar sesión o agregar compañeros:** es el límite de intentos. Espera el tiempo que indica `Retry-After` (como máximo un minuto) antes de reintentar.
 - **Error 419:** el token CSRF caducó; recarga la página e inténtalo de nuevo.
 - **Error 403 o 404 en proyectos/tareas:** solo puedes ver y modificar tus propios proyectos; si abres un proyecto que no existe o ya se borró, la vista muestra el error con opciones para reintentar o volver.
 - **Errores de CORS o cookies:** confirma que abres la app en `http://localhost:5173`, que la API está en `http://localhost:8000` y ejecuta `php artisan config:clear` después de tocar `.env`.

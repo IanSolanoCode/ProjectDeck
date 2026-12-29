@@ -14,9 +14,13 @@ const dateFormatter = new Intl.DateTimeFormat('es', {
   year: 'numeric',
 })
 
+const isOwner = computed(() => props.project.role !== 'member')
+
 const updatedAt = computed(() =>
   props.project.updated_at ? dateFormatter.format(new Date(props.project.updated_at)) : '',
 )
+
+const membersCount = computed(() => props.project.members_count ?? 0)
 
 const progress = computed(() => {
   const total = props.project.tasks_count ?? 0
@@ -40,8 +44,19 @@ const progress = computed(() => {
         </svg>
       </span>
       <div class="project-card__heading">
-        <h2 class="project-card__name">{{ project.name }}</h2>
-        <p v-if="updatedAt" class="project-card__date">Actualizado el {{ updatedAt }}</p>
+        <div class="project-card__title-row">
+          <h2 class="project-card__name">{{ project.name }}</h2>
+          <span v-if="!isOwner" class="project-card__badge">Como miembro</span>
+        </div>
+        <p v-if="!isOwner && project.owner" class="project-card__owner">
+          Proyecto de {{ project.owner.name }}
+        </p>
+        <p v-if="updatedAt" class="project-card__date">
+          <span>Actualizado el {{ updatedAt }}</span>
+          <span v-if="isOwner && membersCount > 0">
+            {{ membersCount }} {{ membersCount === 1 ? 'miembro' : 'miembros' }}
+          </span>
+        </p>
       </div>
     </div>
 
@@ -70,7 +85,7 @@ const progress = computed(() => {
       >
         Abrir proyecto
       </RouterLink>
-      <div class="project-card__secondary">
+      <div v-if="isOwner" class="project-card__secondary">
         <button type="button" class="button button--ghost button--sm" @click="emit('edit')">
           Editar
         </button>
@@ -134,6 +149,13 @@ const progress = computed(() => {
   min-width: 0;
 }
 
+.project-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
 .project-card__name {
   font-size: 1.18rem;
   font-weight: 700;
@@ -143,7 +165,30 @@ const progress = computed(() => {
   overflow-wrap: anywhere;
 }
 
+.project-card__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 0.7rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.project-card__owner {
+  margin-top: 3px;
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
 .project-card__date {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
   margin-top: 3px;
   font-size: 0.78rem;
   color: var(--muted);

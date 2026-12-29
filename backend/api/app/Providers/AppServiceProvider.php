@@ -34,5 +34,18 @@ class AppServiceProvider extends ServiceProvider
                     ], 429, $headers);
                 });
         });
+
+        // Agregar compañero por código: máximo 10 intentos por minuto y por usuario.
+        RateLimiter::for('companions', function (Request $request) {
+            return Limit::perMinute(10)
+                ->by((string) ($request->user()?->id ?? $request->ip()))
+                ->response(function (Request $request, array $headers) {
+                    return response()->json([
+                        'message' => __('auth.throttle', [
+                            'seconds' => (int) ($headers['Retry-After'] ?? 60),
+                        ]),
+                    ], 429, $headers);
+                });
+        });
     }
 }

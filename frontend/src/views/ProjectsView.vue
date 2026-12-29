@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ProjectCard from '../components/ProjectCard.vue'
 import ProjectFormModal from '../components/ProjectFormModal.vue'
@@ -13,6 +13,18 @@ const tasks = useTasksStore()
 const showForm = ref(false)
 const editingProject = ref(null)
 const projectToDelete = ref(null)
+
+const ownedProjects = computed(() =>
+  projects.projects.filter((project) => project.role !== 'member'),
+)
+
+const sharedProjects = computed(() =>
+  projects.projects.filter((project) => project.role === 'member'),
+)
+
+const showOwnedSection = computed(
+  () => ownedProjects.value.length > 0 || sharedProjects.value.length === 0,
+)
 
 onMounted(() => {
   projects.fetchProjects()
@@ -67,6 +79,7 @@ async function confirmDelete() {
         <h1 class="projects-view__title">Tus proyectos</h1>
         <p class="projects-view__lead">
           Crea un proyecto, organízalo en tareas y lleva el control de lo que ya está aprobado.
+          Aquí también aparecen los proyectos en los que participas como miembro.
         </p>
       </div>
       <button type="button" class="button button--primary" @click="openCreate">
@@ -106,15 +119,51 @@ async function confirmDelete() {
       </button>
     </StatePanel>
 
-    <section v-else class="projects-grid" aria-label="Lista de proyectos">
-      <ProjectCard
-        v-for="project in projects.projects"
-        :key="project.id"
-        :project="project"
-        @edit="openEdit(project)"
-        @delete="askDelete(project)"
-      />
-    </section>
+    <template v-else>
+      <section
+        v-if="showOwnedSection"
+        class="projects-section"
+        aria-label="Tus proyectos"
+      >
+        <header v-if="sharedProjects.length > 0" class="projects-section__header">
+          <h2 class="projects-section__title">Tuyos</h2>
+          <span class="projects-section__count">{{ ownedProjects.length }}</span>
+        </header>
+
+        <div v-if="ownedProjects.length > 0" class="projects-grid">
+          <ProjectCard
+            v-for="project in ownedProjects"
+            :key="project.id"
+            :project="project"
+            @edit="openEdit(project)"
+            @delete="askDelete(project)"
+          />
+        </div>
+
+        <p v-else class="projects-section__empty">
+          Aún no tienes proyectos propios. Crea uno con «Nuevo proyecto».
+        </p>
+      </section>
+
+      <section
+        v-if="sharedProjects.length > 0"
+        class="projects-section"
+        aria-label="Proyectos compartidos contigo"
+      >
+        <header class="projects-section__header">
+          <h2 class="projects-section__title">Compartidos contigo</h2>
+          <span class="projects-section__count">{{ sharedProjects.length }}</span>
+        </header>
+
+        <div class="projects-grid">
+          <ProjectCard
+            v-for="project in sharedProjects"
+            :key="project.id"
+            :project="project"
+          />
+        </div>
+      </section>
+    </template>
 
     <ProjectFormModal v-if="showForm" :project="editingProject" @close="closeForm" />
 
@@ -157,7 +206,7 @@ async function confirmDelete() {
 }
 
 .projects-view__lead {
-  max-width: 54ch;
+  max-width: 56ch;
   margin-top: 10px;
   font-size: 1rem;
   line-height: 1.6;
@@ -167,6 +216,50 @@ async function confirmDelete() {
 .projects-view__header .button svg {
   width: 15px;
   height: 15px;
+}
+
+.projects-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.projects-section__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.projects-section__title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.projects-section__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(19, 35, 60, 0.07);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.projects-section__empty {
+  padding: 16px 18px;
+  border: 1px dashed #b9c9dc;
+  border-radius: 14px;
+  background: rgba(248, 250, 253, 0.84);
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
 }
 
 .projects-grid {

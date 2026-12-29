@@ -1,11 +1,13 @@
 <script setup>
 import { computed } from 'vue'
-import { formatDueDate, priorityLabel, TASK_STATUSES } from '../constants/tasks'
+import { formatDueDate, priorityLabel, statusLabel, TASK_STATUSES } from '../constants/tasks'
 
 const props = defineProps({
   task: { type: Object, required: true },
   updating: { type: Boolean, default: false },
   error: { type: String, default: '' },
+  canMove: { type: Boolean, default: true },
+  canManage: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['edit', 'delete', 'status-change'])
@@ -25,6 +27,7 @@ function onStatusChange(event) {
   <article class="kanban-card" :class="toneClass" :data-task-id="task.id">
     <header class="kanban-card__top">
       <span
+        v-if="canMove"
         class="drag-handle"
         title="Arrastra para mover o reordenar"
         aria-hidden="true"
@@ -61,24 +64,29 @@ function onStatusChange(event) {
       </div>
     </dl>
 
-    <label class="kanban-card__status-label" :for="`task-status-${task.id}`">Estado</label>
-    <select
-      :id="`task-status-${task.id}`"
-      class="kanban-card__status-select"
-      :value="task.status"
-      :disabled="updating"
-      :aria-label="`Estado de ${task.title}`"
-      @change="onStatusChange"
-    >
-      <option v-for="status in TASK_STATUSES" :key="status.value" :value="status.value">
-        {{ status.label }}
-      </option>
-    </select>
+    <template v-if="canMove">
+      <label class="kanban-card__status-label" :for="`task-status-${task.id}`">Estado</label>
+      <select
+        :id="`task-status-${task.id}`"
+        class="kanban-card__status-select"
+        :value="task.status"
+        :disabled="updating"
+        :aria-label="`Estado de ${task.title}`"
+        @change="onStatusChange"
+      >
+        <option v-for="status in TASK_STATUSES" :key="status.value" :value="status.value">
+          {{ status.label }}
+        </option>
+      </select>
 
-    <span v-if="updating" class="kanban-card__updating" role="status">Actualizando…</span>
+      <span v-if="updating" class="kanban-card__updating" role="status">Actualizando…</span>
+    </template>
+
+    <span v-else class="kanban-card__status-static">{{ statusLabel(task.status) }}</span>
+
     <p v-if="error" class="kanban-card__error" role="alert">{{ error }}</p>
 
-    <div class="kanban-card__actions">
+    <div v-if="canManage" class="kanban-card__actions">
       <button type="button" class="button button--ghost button--sm" @click="emit('edit')">
         Editar
       </button>
@@ -273,6 +281,19 @@ function onStatusChange(event) {
 .kanban-card__status-select:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+.kanban-card__status-static {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  padding: 5px 10px;
+  border: 1px solid var(--tone);
+  border-radius: 999px;
+  background: var(--tone-soft);
+  color: var(--tone);
+  font-size: 0.76rem;
+  font-weight: 650;
 }
 
 .kanban-card__updating {

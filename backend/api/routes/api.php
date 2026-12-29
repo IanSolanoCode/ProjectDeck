@@ -1,7 +1,10 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CompanionController;
+use App\Http\Controllers\Api\FriendCodeController;
 use App\Http\Controllers\Api\ProjectController;
+use App\Http\Controllers\Api\ProjectMemberController;
 use App\Http\Controllers\Api\TaskController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -46,11 +49,29 @@ Route::middleware('auth:sanctum')->group(function () {
 
     /*
     |--------------------------------------------------------------------------
-    | Proyectos y tareas (solo el dueño en esta fase)
+    | Compañeros y código de compañero
+    |--------------------------------------------------------------------------
+    */
+
+    Route::get('/companions', [CompanionController::class, 'index']);
+    Route::post('/companions', [CompanionController::class, 'store'])
+        ->middleware('throttle:companions');
+    Route::delete('/companions/{companion}', [CompanionController::class, 'destroy']);
+
+    Route::post('/friend-code/regenerate', FriendCodeController::class);
+
+    /*
+    |--------------------------------------------------------------------------
+    | Proyectos, miembros y tareas
     |--------------------------------------------------------------------------
     */
 
     Route::apiResource('projects', ProjectController::class);
+
+    Route::post('projects/{project}/members', [ProjectMemberController::class, 'store']);
+    Route::delete('projects/{project}/members/{member}', [ProjectMemberController::class, 'destroy'])
+        ->scopeBindings();
+
     Route::apiResource('projects.tasks', TaskController::class)->scoped();
 
     // Arrastrar y soltar en el tablero: cambia estado y posición y devuelve el tablero normalizado.

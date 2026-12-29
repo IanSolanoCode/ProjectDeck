@@ -54,6 +54,26 @@ class User extends Authenticatable
     }
 
     /**
+     * Compañeros del usuario (relación mutua: dos filas por pareja en `companions`).
+     *
+     * @return BelongsToMany<User, $this>
+     */
+    public function companions(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'companions', 'user_id', 'companion_id')
+            ->withTimestamps();
+    }
+
+    public function isCompanionWith(User $user): bool
+    {
+        if ($this->id === $user->id) {
+            return false;
+        }
+
+        return $this->companions()->whereKey($user->id)->exists();
+    }
+
+    /**
      * Tareas asignadas al usuario como responsable.
      *
      * @return HasMany<Task, $this>

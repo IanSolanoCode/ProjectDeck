@@ -19,13 +19,21 @@ class ProjectController extends Controller
      *
      * @var array<int, string>
      */
-    private const COUNTS = ['tasks', 'approvedTasks as approved_tasks_count'];
+    private const COUNTS = ['tasks', 'approvedTasks as approved_tasks_count', 'members'];
 
     public function index(Request $request): AnonymousResourceCollection
     {
         $this->authorize('viewAny', Project::class);
 
-        $projects = $request->user()->ownedProjects()
+        $user = $request->user();
+
+        // Proyectos propios + aquellos donde el usuario participa como miembro.
+        $projects = Project::query()
+            ->where(function ($query) use ($user) {
+                $query->where('owner_id', $user->id)
+                    ->orWhereHas('members', fn ($members) => $members->whereKey($user->id));
+            })
+            ->with('owner')
             ->withCount(self::COUNTS)
             ->latest('updated_at')
             ->latest('id')
@@ -37,7 +45,7 @@ class ProjectController extends Controller
     public function store(StoreProjectRequest $request): JsonResponse
     {
         $project = $request->user()->ownedProjects()->create($request->validated());
-        $project->loadCount(self::COUNTS);
+        $project->load('owner')->loadCount(self::COUNTS);
 
         return (new ProjectResource($project))->response()->setStatusCode(201);
     }
@@ -46,7 +54,7 @@ class ProjectController extends Controller
     {
         $this->authorize('view', $project);
 
-        $project->loadCount(self::COUNTS);
+        $project->load(['owner', 'members'])->loadCount(self::COUNTS);
 
         return new ProjectResource($project);
     }
@@ -56,7 +64,7 @@ class ProjectController extends Controller
         $this->authorize('update', $project);
 
         $project->update($request->validated());
-        $project->refresh()->loadCount(self::COUNTS);
+        $project->refresh()->load(['owner', 'members'])->loadCount(self::COUNTS);
 
         return new ProjectResource($project);
     }
