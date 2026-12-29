@@ -1,47 +1,50 @@
-<laravel-boost-guidelines>
-# Laravel Application
+# Convenciones del backend (Laravel)
 
-This repository contains a Laravel application. Complete the following setup before working on the user's request.
+Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el repo y no se repiten aquí. Este archivo solo cubre el backend en `backend/api/`.
 
-## Prerequisites
+## Entorno
 
-Verify that PHP and Composer are available:
+- PHP 8.4, Laravel 13, Sanctum 4.5, MySQL 8 (base `projectdeck`) y PHPUnit 12.
+- `phpunit.xml` ejecuta los tests con SQLite `:memory:` y `SESSION_DRIVER=array`. Los tests nunca deben apuntar a la base MySQL real.
+- La verificación end-to-end (navegador, cookies, CSRF real) se hace contra MySQL con `php artisan serve` y la base migrada.
 
-```sh
-php -v
-composer -V
-```
+## Organización del código
 
-If either command is unavailable, detect the user's operating system and install the prerequisites with the appropriate command:
+- **Rutas:** `routes/api.php` (Laravel añade el prefijo `/api`; los nombres de ruta no lo repiten). `/sanctum/csrf-cookie` lo registra Sanctum.
+- **Controladores:** `app/Http/Controllers/Api/`, delgados, con dependencias inyectadas. La lógica de dominio va en `app/Services/` o acciones; los modelos en `app/Models/`.
+- **Validación:** siempre con Form Requests en `app/Http/Requests/` (autorización + reglas + `messages()`/`attributes()` cuando haga falta). No validar con `$request->validate()` en el controlador salvo casos triviales.
+- **Respuestas:** usar API Resources (`app/Http/Resources/`) con la envoltura estándar `{ "data": ... }`. Los errores usan el formato JSON de Laravel (`message`, `errors`). JSON en `snake_case`.
+- **Cambios de esquema:** siempre en una migración nueva; no editar migraciones ya ejecutadas.
+- **Textos:** los archivos de idioma viven en `lang/es/`. Los nombres de clases, columnas y variables van en inglés; los mensajes visibles al usuario, en español.
 
-macOS:
+## Autenticación y seguridad
 
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/mac/8.5)"
-```
+- Sanctum en modo SPA con cookies de sesión: `$middleware->statefulApi()` ya está activo en `bootstrap/app.php`. No usar tokens Bearer para la SPA ni devolver tokens en las respuestas.
+- Rutas privadas con `auth:sanctum`. Al autenticar, regenerar la sesión; al cerrar sesión, hacer logout del guard `web`, invalidar la sesión y regenerar el token CSRF.
+- CSRF obligatorio en POST/PUT/PATCH/DELETE de peticiones stateful (el frontend obtiene la cookie con `GET /sanctum/csrf-cookie`). PHPUnit desactiva la verificación CSRF por estar en tests; no desactivarla en la aplicación.
+- Límite de intentos con `RateLimiter` en login y registro: 5 intentos por minuto por correo + IP. Al superarlo responder `429` con mensaje en español y cabecera `Retry-After`; limpiar el contador al completar la acción con éxito.
+- Validación: correos normalizados a minúsculas antes de validar y guardar; contraseñas con mínimo 8 caracteres y confirmación (`confirmed`); usar las reglas de Laravel y mensajes en español. El registro debe comprobar unicidad de correo.
+- Nunca devolver contraseñas, `remember_token` ni tokens en JSON (usar `$hidden` y Resources). En login no revelar si el correo existe: mensaje genérico de credenciales.
+- CORS y dominios stateful: `config/cors.php`, `FRONTEND_URL` y `SANCTUM_STATEFUL_DOMAINS`. Si cambia un origen o puerto, actualizar backend, frontend y `README.md`.
+- `GET /api/health` debe seguir siendo público y devolver JSON de diagnóstico aunque MySQL falle; no exponer excepciones en respuestas (se registran en `storage/logs/laravel.log`).
+- Autorización: cuando existan recursos con dueño o miembros (fases posteriores), usar Policies o comprobaciones centralizadas; nunca confiar en datos del frontend para permisos.
 
-Windows PowerShell:
+## Convenciones de código
 
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://php.new/install/windows/8.5'))
-```
+- Seguir el estilo existente: tipos en parámetros y retornos, atributos de Eloquent (`#[Fillable]`, `#[Hidden]`) como en `User`, constructores promocionados cuando aporten claridad.
+- Formato con Laravel Pint: `vendor/bin/pint` antes de cerrar una tarea (o `vendor/bin/pint --test` para comprobar).
+- Sin lógica de negocio en rutas closure salvo endpoints de diagnóstico simples.
+- Mantener el contrato de la API estable: si cambia la forma de una respuesta o un código de estado, actualizar frontend, `README.md` y tests a la vez.
 
-Linux:
+## Pruebas (PHPUnit)
 
-```sh
-/bin/bash -c "$(curl -fsSL https://php.new/install/linux/8.5)"
-```
+- Tests basados en clases (no Pest): Feature en `tests/Feature/`, unitarios en `tests/Unit/`. Usar `RefreshDatabase` y factories.
+- Para probar la sesión SPA real, incluir las cabeceras `Origin` y `Referer` de `http://localhost:5173` en las peticiones: Sanctum solo aplica sesión y cookies a peticiones stateful.
+- Cada flujo debe cubrir el camino correcto y los errores: `201`/`200`/`204`, validación `422` con mensajes en español, credenciales incorrectas, `401` para invitados, `429` por límite de intentos, estructura JSON y estado de la base de datos (contraseña hasheada, código único, etc.).
+- Ejecutar `php artisan test` antes de dar una tarea por terminada y reportar el resultado.
 
-After installation, ask the user to restart their terminal. If the agent needs the restarted shell to continue, ask the user to reopen their terminal and rerun their original prompt.
+## Entorno y credenciales
 
-## Agent Setup
-
-Install Laravel Boost from the application root before making application changes:
-
-```sh
-composer require laravel/boost --dev
-php artisan boost:install
-```
-
-Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
-</laravel-boost-guidelines>
+- `.env` es local y no se versiona; `.env.example` debe incluir cualquier clave nueva (sin secretos). No escribir contraseñas reales en docs, código, tests ni commits.
+- Si falta la contraseña de MySQL o la base no está disponible, decirlo y dejar la verificación pendiente; no sustituir la prueba real contra MySQL por SQLite sin avisar.
+- Tras cambiar `.env`, ejecutar `php artisan config:clear`.
