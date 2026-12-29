@@ -1,28 +1,32 @@
 <script setup>
+import { RouterLink } from 'vue-router'
 import BoardColumn from '../components/BoardColumn.vue'
 import HealthCard from '../components/HealthCard.vue'
 import TaskCard from '../components/TaskCard.vue'
+import { useAuthStore } from '../stores/auth'
+
+const auth = useAuthStore()
 
 const upcoming = [
   {
-    title: 'Acceso a tu cuenta',
-    description: 'Registro e inicio de sesión con cookies de Sanctum.',
-  },
-  {
     title: 'Proyectos y tareas',
-    description: 'Crear, editar y archivar proyectos con sus tareas.',
+    description: 'Crear proyectos, sumar compañeros y repartir tareas.',
   },
   {
     title: 'Tablero Kanban',
-    description: 'Mover tareas entre Por hacer, En proceso y Listas.',
+    description: 'Mover tareas entre Por hacer, En proceso, En revisión y Aprobada.',
+  },
+  {
+    title: 'Equipos',
+    description: 'Agregar compañeros con tu código y trabajar en conjunto.',
   },
 ]
 
 const done = [
   'API con Laravel 13 y Sanctum',
-  'MySQL configurado en el entorno',
-  'Frontend Vue 3 con Vite, Router y Pinia',
-  'Cliente axios con cookies y token CSRF',
+  'Registro e inicio de sesión con cookies',
+  'Perfil con tu código de compañero',
+  'Sesión persistente y rutas protegidas',
 ]
 </script>
 
@@ -30,11 +34,30 @@ const done = [
   <div class="home">
     <section class="intro" aria-labelledby="page-title">
       <h1 id="page-title" class="intro__title">Un tablero para lo que estás construyendo.</h1>
-      <p class="intro__lead">
-        ProjectDeck organiza proyectos personales y de equipos pequeños en tres columnas:
-        Por hacer, En proceso y Listas. Esta primera fase deja lista la base técnica y te
-        muestra aquí mismo si el frontend ya habla con la API.
-      </p>
+
+      <div class="intro__aside">
+        <p class="intro__lead">
+          ProjectDeck organiza proyectos personales y de equipos pequeños en un tablero claro:
+          qué falta, qué está en marcha y qué ya está listo. Crea tu cuenta, entra a tu perfil
+          y comprueba de un vistazo cómo responde la API.
+        </p>
+
+        <div class="intro__actions">
+          <template v-if="auth.isAuthenticated">
+            <RouterLink :to="{ name: 'perfil' }" class="button button--primary">
+              Ir a mi perfil
+            </RouterLink>
+          </template>
+          <template v-else>
+            <RouterLink :to="{ name: 'register' }" class="button button--primary">
+              Crear cuenta
+            </RouterLink>
+            <RouterLink :to="{ name: 'login' }" class="button button--ghost">
+              Iniciar sesión
+            </RouterLink>
+          </template>
+        </div>
+      </div>
     </section>
 
     <div class="board">
@@ -82,11 +105,24 @@ const done = [
   color: var(--ink);
 }
 
+.intro__aside {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
 .intro__lead {
   max-width: 46ch;
-  font-size: clamp(1rem, 1.2vw, 1.075rem);
+  font-size: clamp(1rem, 1.2vw, 1.05rem);
   line-height: 1.6;
   color: var(--ink-soft);
+}
+
+.intro__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .board {

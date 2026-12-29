@@ -1,8 +1,8 @@
 # ProjectDeck
 
-Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **Listas**) para proyectos personales o de equipos pequeños.
+Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) para proyectos personales o de equipos pequeños.
 
-Esta es la **fase 1: estructura base**. Deja listas la API, la base de datos y la comunicación con el frontend. Todavía **no** incluye login, registro, CRUD, tablero Kanban ni Google.
+**Estado actual:** estructura base y autenticación con correo y contraseña (Sanctum SPA con cookies). Todavía **no** incluye proyectos, tareas, compañeros ni Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance en [`docs/PROGRESO.md`](docs/PROGRESO.md).
 
 ## Stack
 
@@ -16,28 +16,35 @@ Esta es la **fase 1: estructura base**. Deja listas la API, la base de datos y l
 
 ```text
 ProjectDeck/
-├── backend/
-│   └── api/                     API Laravel
-│       ├── app/Models/User.php  Usa HasApiTokens
-│       ├── bootstrap/app.php    statefulApi() de Sanctum
-│       ├── config/cors.php      CORS con credenciales para el frontend
-│       ├── config/sanctum.php
-│       ├── routes/api.php       GET /api/health
-│       ├── .env.example         MySQL + Sanctum + CORS (sin contraseña)
-│       └── database/migrations/ users, cache, jobs, personal_access_tokens
-├── frontend/
-│   ├── src/
-│   │   ├── components/          BrandMark, BoardColumn, TaskCard, HealthCard
-│   │   ├── views/               HomeView (vista inicial)
-│   │   ├── stores/              health.js (Pinia)
-│   │   ├── services/            api.js (axios), health.js
-│   │   ├── router/              index.js
-│   │   ├── App.vue
-│   │   └── main.js
-│   ├── .env.example             VITE_API_URL=http://localhost:8000/api
-│   └── vite.config.js           Puerto fijo 5173
-├── .gitignore
-└── README.md
+├── AGENTS.md                    Guía general para agentes de IA
+├── opencode.json                Instrucciones por carpeta para OpenCode
+├── docs/
+│   ├── PLAN.md                  Fases y reglas de negocio
+│   └── PROGRESO.md              Hecho, pendiente y decisiones
+├── backend/api/                 API Laravel (ver backend/api/AGENTS.md)
+│   ├── app/Http/Controllers/Api/AuthController.php
+│   ├── app/Http/Requests/Auth/  RegisterRequest, LoginRequest
+│   ├── app/Http/Resources/      UserResource
+│   ├── app/Services/            FriendCodeGenerator
+│   ├── app/Providers/AppServiceProvider.php   Limitador del registro
+│   ├── bootstrap/app.php        statefulApi() de Sanctum y 401 en español
+│   ├── config/cors.php          CORS con credenciales para el frontend
+│   ├── config/sanctum.php
+│   ├── lang/es/                 Mensajes de validación y autenticación
+│   ├── routes/api.php           health + auth
+│   ├── database/migrations/     users (con friend_code), cache, jobs, tokens
+│   └── tests/Feature/Auth/      RegistrationTest, LoginTest, SessionTest
+└── frontend/                    SPA Vue (ver frontend/AGENTS.md)
+    ├── src/
+    │   ├── components/          AuthLayout, FormField, BoardColumn, TaskCard, HealthCard, BrandMark
+    │   ├── views/               HomeView, LoginView, RegisterView, ProfileView
+    │   ├── stores/              auth.js, health.js
+    │   ├── services/            api.js (axios + CSRF), auth.js, health.js
+    │   ├── router/              index.js (rutas y guards)
+    │   ├── App.vue              Navegación según la sesión
+    │   └── main.js
+    ├── .env.example             VITE_API_URL=http://localhost:8000/api
+    └── vite.config.js           Puerto fijo 5173
 ```
 
 ## Requisitos
@@ -95,60 +102,70 @@ npm run dev
 
 - App: <http://localhost:5173>
 
-Abre <http://localhost:5173>. La vista inicial llama a `GET /api/health` y muestra el resultado: estado de la API, estado de MySQL, código HTTP y el JSON recibido.
-
 > **Importante:** usa `http://localhost` (no `127.0.0.1`) tanto en el navegador como en `VITE_API_URL`, para que el origen coincida con CORS y las cookies de sesión viajen entre puertos. Si cambias de puerto u origen, actualiza `FRONTEND_URL` y `SANCTUM_STATEFUL_DOMAINS` en el backend y `VITE_API_URL` en el frontend; después ejecuta `php artisan config:clear` y reinicia Vite.
 
-## Endpoint `GET /api/health`
+## Rutas de la aplicación
 
-Cuando la API y MySQL responden (HTTP 200):
+| Ruta | Acceso | Qué hace |
+|---|---|---|
+| `/` | Pública | Portada con el estado de la API y accesos a login/registro o al perfil |
+| `/registro` | Solo invitados | Crear cuenta; al terminar inicia sesión y lleva a `/perfil` |
+| `/login` | Solo invitados | Iniciar sesión; admite `?redirect=` interno |
+| `/perfil` | Requiere sesión | Datos de la cuenta, código de compañero (con botón de copiar) y cerrar sesión |
+
+Si un invitado entra a `/perfil`, el guard lo envía a `/login?redirect=/perfil`. La sesión se mantiene al recargar: al arrancar, la app pregunta a `GET /api/user` quién es el usuario (una sola vez).
+
+## API
+
+| Método y ruta | Acceso | Respuesta |
+|---|---|---|
+| `GET /api/health` | Público | `200` si API y MySQL están bien; `503` con JSON de diagnóstico si MySQL falla |
+| `GET /sanctum/csrf-cookie` | Público | `204`; entrega las cookies `XSRF-TOKEN` y `projectdeck-session` |
+| `POST /api/register` | Público | `201` con el usuario; crea la cuenta, genera el código e inicia sesión |
+| `POST /api/login` | Público | `200` con el usuario; `422` si las credenciales no coinciden |
+| `POST /api/logout` | `auth:sanctum` | `204`; cierra la sesión y regenera el token CSRF |
+| `GET /api/user` | `auth:sanctum` | `200` con el usuario actual; `401` en español si no hay sesión |
+
+Las respuestas de usuario usan la envoltura estándar de Laravel:
 
 ```json
 {
-  "status": "ok",
-  "service": "ProjectDeck API",
-  "timestamp": "2026-12-28T23:08:10+00:00",
-  "database": {
-    "connected": true,
-    "name": "projectdeck",
-    "message": "Conexión a MySQL establecida."
+  "data": {
+    "id": 1,
+    "name": "Ana Pérez",
+    "email": "ana@ejemplo.com",
+    "friend_code": "PD-BASK-4WAC"
   }
 }
 ```
 
-Si la API responde pero MySQL no (HTTP 503):
+### Registro e inicio de sesión
 
-```json
-{
-  "status": "error",
-  "service": "ProjectDeck API",
-  "timestamp": "2026-12-28T23:06:34+00:00",
-  "database": {
-    "connected": false,
-    "name": "projectdeck",
-    "message": "No se pudo conectar a MySQL."
-  }
-}
-```
+- **Registro** (`POST /api/register`): `name` (obligatorio, máx. 255), `email` (obligatorio, válido y único; se normaliza a minúsculas) y `password` + `password_confirmation` (obligatoria, mínimo 8 caracteres y confirmada). Crea el usuario, le asigna un `friend_code` único y deja la sesión iniciada.
+- **Login** (`POST /api/login`): `email` y `password`. Credenciales incorrectas → `422` con el mensaje genérico «Estas credenciales no coinciden con nuestros registros.». Al acertar se regenera la sesión.
+- **Logout** (`POST /api/logout`): cierra la sesión del guard `web`, la invalida y regenera el token CSRF.
+- **Usuario actual** (`GET /api/user`): devuelve `id`, `name`, `email` y `friend_code`. Nunca devuelve la contraseña ni tokens.
+- **Mensajes en español:** `APP_LOCALE=es` y archivos `lang/es/validation.php` y `lang/es/auth.php`; el `401` también responde en español.
+- **Validación:** siempre en el backend con Form Requests; el frontend muestra los mensajes devueltos por la API.
 
-El detalle técnico del fallo queda en `backend/api/storage/logs/laravel.log`, no en la respuesta.
+### Límite de intentos
 
-## Autenticación SPA: lo que ya está preparado
+- **Login:** 5 intentos fallidos por minuto por combinación correo + IP. El sexto intento (aunque la contraseña sea correcta) responde `429` con `Retry-After` y un mensaje en español. Un login correcto limpia el contador.
+- **Registro:** 5 peticiones por minuto por IP (limitador nombrado `register`). La sexta responde `429` con `Retry-After` y un mensaje en español.
 
-No hay pantallas ni rutas de login todavía, pero la base para Sanctum con cookies está configurada:
+### Código de compañero
 
-- `php artisan install:api` instaló **Laravel Sanctum 4.5** y publicó `routes/api.php`.
-- `app/Models/User.php` incluye el trait `HasApiTokens`.
-- `bootstrap/app.php` activa `$middleware->statefulApi()` para que las peticiones del frontend local usen sesión y CSRF.
-- `SANCTUM_STATEFUL_DOMAINS=localhost:5173,localhost:8000,127.0.0.1:5173,127.0.0.1:8000`.
-- `config/cors.php`: `allowed_origins` toma `FRONTEND_URL` (`http://localhost:5173`), `supports_credentials` es `true` y cubre `api/*` y `sanctum/csrf-cookie`.
-- `GET /sanctum/csrf-cookie` ya responde `204` y entrega las cookies `XSRF-TOKEN` y `projectdeck-session`.
-- `frontend/src/services/api.js` es el cliente axios con `withCredentials: true`, `withXSRFToken: true`, `xsrfCookieName: 'XSRF-TOKEN'` y `xsrfHeaderName: 'X-XSRF-TOKEN'`.
+- Columna `friend_code` (12 caracteres, única) en `users`.
+- Formato `PD-XXXX-XXXX` con alfabeto sin caracteres ambiguos (sin `0`, `O`, `1`, `I` ni `L`). Se genera en el servidor al registrarse.
+- Se muestra en el perfil. Compartir el código para agregar compañeros y regenerarlo llegarán en la fase de Equipos.
 
-Notas:
+### Autenticación SPA con cookies (sin tokens Bearer)
 
-- `SESSION_DRIVER=file` se eligió para que `/api/health` y `/sanctum/csrf-cookie` sigan funcionando aunque MySQL todavía no esté conectado. La tabla `sessions` ya se crea en las migraciones, por si prefieres cambiar a `SESSION_DRIVER=database` más adelante.
-- `CACHE_STORE` y `QUEUE_CONNECTION` siguen en `database` (valor por defecto de Laravel); una vez corridas las migraciones funcionan con normalidad.
+1. Antes de cada POST, el frontend llama a `ensureCsrfCookie()` (`GET /sanctum/csrf-cookie` en la raíz del backend, no bajo `/api`).
+2. Axios envía las cookies (`withCredentials: true`) y la cabecera `X-XSRF-TOKEN` (`withXSRFToken: true`) en las peticiones a `api/*`.
+3. Sanctum reconoce el origen `http://localhost:5173` como stateful y Laravel inicia la sesión.
+4. El usuario solo se guarda en memoria (Pinia). No se usa `localStorage` ni `sessionStorage`; al recargar se recupera con `GET /api/user`.
+5. Si la sesión caduca, la API responde `401`; si el token CSRF caduca, `419` (el frontend pide un mensaje para recargar).
 
 ## Comandos útiles
 
@@ -156,9 +173,10 @@ Backend:
 
 ```powershell
 php artisan route:list      # rutas registradas
-php artisan migrate         # crea las tablas
+php artisan migrate         # aplica migraciones pendientes a projectdeck
 php artisan config:clear    # limpia caché de configuración tras editar .env
-php artisan test            # tests de Laravel
+php artisan test            # tests PHPUnit (SQLite en memoria)
+vendor/bin/pint             # formato de código PHP
 ```
 
 Frontend:
@@ -173,5 +191,7 @@ npm run preview   # sirve el build
 
 - **La tarjeta muestra "Falta conectar MySQL" (HTTP 503):** la API funciona, pero no conecta con la base. Revisa `DB_PASSWORD` en `backend/api/.env`, que el servicio de MySQL esté activo y que la base `projectdeck` exista. Luego ejecuta `php artisan migrate` y pulsa **Comprobar de nuevo**.
 - **"API sin respuesta":** el backend no está corriendo o `VITE_API_URL` apunta a una URL incorrecta. Arranca `php artisan serve` y revisa `frontend/.env`.
+- **Error 429 al registrarse o iniciar sesión:** es el límite de intentos. Espera el tiempo que indica `Retry-After` (como máximo un minuto) antes de reintentar.
+- **Error 419:** el token CSRF caducó; recarga la página e inténtalo de nuevo.
 - **Errores de CORS o cookies:** confirma que abres la app en `http://localhost:5173`, que la API está en `http://localhost:8000` y ejecuta `php artisan config:clear` después de tocar `.env`.
 - **Puerto ocupado:** Vite usa el puerto `5173` con `strictPort: true`. Libera el puerto o cámbialo en `vite.config.js` junto con `FRONTEND_URL` y `SANCTUM_STATEFUL_DOMAINS`.

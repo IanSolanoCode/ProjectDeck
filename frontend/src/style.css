@@ -111,6 +111,92 @@ code {
   border: 0;
 }
 
+/* Botones, enlaces y formularios compartidos */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.button:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.button--primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #f6f9fd;
+}
+
+.button--primary:hover:not(:disabled) {
+  background: #1d3354;
+}
+
+.button--ghost {
+  border-color: var(--line);
+  background: rgba(248, 250, 253, 0.72);
+  color: var(--ink);
+}
+
+.button--ghost:hover:not(:disabled) {
+  border-color: #aebfd6;
+  background: var(--surface);
+}
+
+.text-link {
+  border-radius: 4px;
+  color: var(--brand-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgba(40, 81, 200, 0.35);
+  text-underline-offset: 3px;
+}
+
+.text-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.auth-alert {
+  padding: 11px 13px;
+  border: 1px solid #efc4c4;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

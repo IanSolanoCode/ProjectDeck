@@ -22,7 +22,7 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - Sanctum en modo SPA con cookies de sesión: `$middleware->statefulApi()` ya está activo en `bootstrap/app.php`. No usar tokens Bearer para la SPA ni devolver tokens en las respuestas.
 - Rutas privadas con `auth:sanctum`. Al autenticar, regenerar la sesión; al cerrar sesión, hacer logout del guard `web`, invalidar la sesión y regenerar el token CSRF.
 - CSRF obligatorio en POST/PUT/PATCH/DELETE de peticiones stateful (el frontend obtiene la cookie con `GET /sanctum/csrf-cookie`). PHPUnit desactiva la verificación CSRF por estar en tests; no desactivarla en la aplicación.
-- Límite de intentos con `RateLimiter` en login y registro: 5 intentos por minuto por correo + IP. Al superarlo responder `429` con mensaje en español y cabecera `Retry-After`; limpiar el contador al completar la acción con éxito.
+- Límite de intentos con `RateLimiter`. **Login:** 5 intentos fallidos por minuto por correo + IP (clave `login|correo|ip`), se limpia al acertar. **Registro:** 5 peticiones por minuto por IP mediante el limitador nombrado `register` (`throttle:register`), que cuenta todas las peticiones. Al superar cualquiera de los dos, responder `429` con mensaje en español y cabecera `Retry-After`.
 - Validación: correos normalizados a minúsculas antes de validar y guardar; contraseñas con mínimo 8 caracteres y confirmación (`confirmed`); usar las reglas de Laravel y mensajes en español. El registro debe comprobar unicidad de correo.
 - Nunca devolver contraseñas, `remember_token` ni tokens en JSON (usar `$hidden` y Resources). En login no revelar si el correo existe: mensaje genérico de credenciales.
 - CORS y dominios stateful: `config/cors.php`, `FRONTEND_URL` y `SANCTUM_STATEFUL_DOMAINS`. Si cambia un origen o puerto, actualizar backend, frontend y `README.md`.
@@ -41,6 +41,7 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - Tests basados en clases (no Pest): Feature en `tests/Feature/`, unitarios en `tests/Unit/`. Usar `RefreshDatabase` y factories.
 - Para probar la sesión SPA real, incluir las cabeceras `Origin` y `Referer` de `http://localhost:5173` en las peticiones: Sanctum solo aplica sesión y cookies a peticiones stateful.
 - Cada flujo debe cubrir el camino correcto y los errores: `201`/`200`/`204`, validación `422` con mensajes en español, credenciales incorrectas, `401` para invitados, `429` por límite de intentos, estructura JSON y estado de la base de datos (contraseña hasheada, código único, etc.).
+- Cuando un test encadene peticiones con sesión (login → `/api/user` → logout → `/api/user`), llama a `Auth::forgetGuards()` entre petición y petición. PHPUnit reutiliza la app y los guards cachean el usuario resuelto (estado y `wasRecentlyCreated`), algo que no ocurre en HTTP real, donde cada petición arranca de cero.
 - Ejecutar `php artisan test` antes de dar una tarea por terminada y reportar el resultado.
 
 ## Entorno y credenciales

@@ -1,6 +1,9 @@
 <script setup>
 import { RouterLink, RouterView } from 'vue-router'
 import BrandMark from './components/BrandMark.vue'
+import { useAuthStore } from './stores/auth'
+
+const auth = useAuthStore()
 </script>
 
 <template>
@@ -10,7 +13,26 @@ import BrandMark from './components/BrandMark.vue'
         <BrandMark />
         <span class="brand__name">ProjectDeck</span>
       </RouterLink>
-      <span class="phase-pill">Fase 1: estructura base</span>
+
+      <nav class="account-nav" aria-label="Cuenta">
+        <template v-if="!auth.initialized">
+          <span class="account-nav__skeleton" aria-hidden="true"></span>
+          <span class="sr-only">Cargando sesión…</span>
+        </template>
+
+        <template v-else-if="auth.isAuthenticated">
+          <RouterLink :to="{ name: 'perfil' }" class="nav-link" active-class="is-active">
+            Mi perfil
+          </RouterLink>
+        </template>
+
+        <template v-else>
+          <RouterLink :to="{ name: 'login' }" class="nav-link" active-class="is-active">
+            Iniciar sesión
+          </RouterLink>
+          <RouterLink :to="{ name: 'register' }" class="nav-cta">Crear cuenta</RouterLink>
+        </template>
+      </nav>
     </header>
 
     <main class="page">
@@ -36,9 +58,10 @@ import BrandMark from './components/BrandMark.vue'
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
   padding: 24px 0 20px;
 }
 
@@ -57,15 +80,72 @@ import BrandMark from './components/BrandMark.vue'
   letter-spacing: -0.03em;
 }
 
-.phase-pill {
-  padding: 7px 14px;
-  border: 1px solid var(--line);
+.account-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+
+.account-nav__skeleton {
+  display: inline-block;
+  width: 112px;
+  height: 32px;
   border-radius: 999px;
-  background: rgba(248, 250, 253, 0.78);
+  background: rgba(197, 211, 228, 0.6);
+}
+
+.nav-link {
+  padding: 8px 12px;
+  border-radius: 10px;
   color: var(--ink-soft);
-  font-size: 0.82rem;
-  font-weight: 500;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.nav-link:hover {
+  color: var(--ink);
+  background: rgba(248, 250, 253, 0.85);
+}
+
+.nav-link.is-active {
+  color: var(--ink);
+  background: rgba(219, 229, 251, 0.75);
+}
+
+.nav-cta {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 15px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--ink);
+  color: #f6f9fd;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
   white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.nav-cta:hover {
+  background: #1d3354;
+}
+
+.nav-cta:active {
+  transform: translateY(1px);
+}
+
+.nav-cta:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
 }
 
 .page {
@@ -89,9 +169,14 @@ import BrandMark from './components/BrandMark.vue'
     padding-top: 18px;
   }
 
-  .phase-pill {
-    font-size: 0.76rem;
-    padding: 6px 11px;
+  .nav-link {
+    padding: 7px 9px;
+    font-size: 0.86rem;
+  }
+
+  .nav-cta {
+    padding: 8px 13px;
+    font-size: 0.84rem;
   }
 }
 </style>
