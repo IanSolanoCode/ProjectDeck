@@ -50,6 +50,7 @@ class TaskAuthorizationTest extends TestCase
         $this->postJson($base, ['title' => 'Sin sesión'])->assertUnauthorized();
         $this->getJson("{$base}/{$this->task->id}")->assertUnauthorized();
         $this->patchJson("{$base}/{$this->task->id}", ['title' => 'Sin sesión'])->assertUnauthorized();
+        $this->patchJson("{$base}/{$this->task->id}/move", ['status' => 'approved', 'position' => 0])->assertUnauthorized();
         $this->deleteJson("{$base}/{$this->task->id}")->assertUnauthorized();
 
         $this->assertDatabaseHas('tasks', ['id' => $this->task->id, 'title' => 'Tarea privada de Ana']);
@@ -91,10 +92,15 @@ class TaskAuthorizationTest extends TestCase
         $this->putJson($url, ['title' => 'Título hackeado', 'status' => 'approved'])->assertForbidden();
         $this->deleteJson($url)->assertForbidden();
 
+        $this->patchJson("{$url}/move", ['status' => 'approved', 'position' => 0])
+            ->assertForbidden()
+            ->assertJsonPath('message', 'No tienes permiso para realizar esta acción.');
+
         $this->assertDatabaseHas('tasks', [
             'id' => $this->task->id,
             'title' => 'Tarea privada de Ana',
             'status' => 'todo',
+            'position' => 0,
             'assignee_id' => $this->owner->id,
         ]);
     }
@@ -108,12 +114,14 @@ class TaskAuthorizationTest extends TestCase
 
         $this->getJson($url)->assertNotFound()->assertJsonPath('message', 'Recurso no encontrado.');
         $this->patchJson($url, ['status' => 'approved'])->assertNotFound();
+        $this->patchJson("{$url}/move", ['status' => 'approved', 'position' => 0])->assertNotFound();
         $this->deleteJson($url)->assertNotFound();
 
         $this->assertDatabaseHas('tasks', [
             'id' => $this->task->id,
             'title' => 'Tarea privada de Ana',
             'status' => 'todo',
+            'position' => 0,
         ]);
     }
 }

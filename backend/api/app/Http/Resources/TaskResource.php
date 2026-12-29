@@ -31,6 +31,7 @@ class TaskResource extends JsonResource
             'priority' => $priority->value,
             'due_date' => $this->due_date?->toDateString(),
             'status' => $status->value,
+            'position' => (int) $this->position,
             'assignee' => $this->assignee ? [
                 'id' => $this->assignee->id,
                 'name' => $this->assignee->name,

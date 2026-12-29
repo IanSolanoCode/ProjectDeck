@@ -52,4 +52,9 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::apiResource('projects', ProjectController::class);
     Route::apiResource('projects.tasks', TaskController::class)->scoped();
+
+    // Arrastrar y soltar en el tablero: cambia estado y posición y devuelve el tablero normalizado.
+    Route::patch('projects/{project}/tasks/{task}/move', [TaskController::class, 'move'])
+        ->scopeBindings()
+        ->name('projects.tasks.move');
 });

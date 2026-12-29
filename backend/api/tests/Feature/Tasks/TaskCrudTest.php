@@ -78,6 +78,7 @@ class TaskCrudTest extends TestCase
                     'priority',
                     'due_date',
                     'status',
+                    'position',
                     'assignee',
                     'approved_at',
                     'created_at',

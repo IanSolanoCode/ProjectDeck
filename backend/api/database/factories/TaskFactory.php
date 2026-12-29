@@ -29,6 +29,7 @@ class TaskFactory extends Factory
             'priority' => TaskPriority::Medium,
             'due_date' => fake()->optional()->date(),
             'status' => TaskStatus::Todo,
+            'position' => 0,
             'approved_at' => null,
         ];
     }

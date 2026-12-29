@@ -20,9 +20,9 @@ Estas reglas son permanentes y aplican a todas las fases en las que sean relevan
 | # | Fase | Objetivo | Reglas que implementa |
 |---|---|---|---|
 | 1 | Autenticación | Cuentas y sesión SPA con Sanctum | Código de compañero (se genera y se muestra en el perfil) |
-| 2 | Proyectos y tareas | CRUD de proyectos y tareas, permisos y estados | Dueño elige compañeros y asigna tareas; miembros ven todo y solo mueven lo suyo; estados y aprobación |
-| 3 | Kanban | Tablero visual con arrastrar y soltar | Permisos de movimiento, aprobación/devolución con comentario y paso directo del dueño |
-| 4 | Equipos | Compañeros y gestión de miembros | Código regenerable, agregar compañero por código sin aprobación, relación mutua y eliminable |
+| 2 | Proyectos y tareas | CRUD de proyectos y tareas, permisos y estados | Solo el dueño; estados y reglas de aprobación del dueño (base preparada para miembros) |
+| 3 | Kanban | Tablero visual con arrastrar y soltar y orden persistente | Reglas de estado y permiso del dueño al mover; los comentarios de aprobación/devolución pasan a la fase 4 |
+| 4 | Equipos | Compañeros, miembros por proyecto y aprobación con comentarios | Código regenerable, agregar/eliminar compañeros, miembros por proyecto, asignación, miembros mueven solo lo suyo, dueño aprueba o devuelve con comentario |
 | 5 | Google y despliegue | Acceso con Google y puesta en producción | — |
 
 ### Fase 1: Autenticación
@@ -45,15 +45,18 @@ Estas reglas son permanentes y aplican a todas las fases en las que sean relevan
 
 ### Fase 3: Tablero Kanban
 
-- Tablero con las cuatro columnas de estado y arrastrar y soltar.
-- El movimiento respeta los permisos y las reglas de estado: el dueño aprueba o devuelve a **En proceso** con un comentario cuando haya tareas de miembros, y las tareas del dueño siguen pasando directo a **Aprobada**.
+- Tablero en el detalle del proyecto con los grupos **Por hacer**, **En proceso** y **Terminadas**; Terminadas se divide en los carriles **En revisión** y **Aprobada**.
+- Arrastrar y soltar entre carriles y para ordenar dentro de uno, guardando estado y orden (`position`) en la base de datos. En móvil funciona con el dedo (asa de arrastre y auto-scroll) y el selector de estado se conserva como alternativa sin arrastrar.
+- Las reglas de estado siguen en el backend: las tareas del dueño pasan directo a **Aprobada** al soltarlas en En revisión; una tarea sin responsable se queda en En revisión. Si falla el guardado, la tarjeta vuelve a su sitio y después se vuelven a pedir las tareas al servidor para mostrar lo que realmente quedó guardado.
+- **Fuera de alcance en esta fase:** los comentarios de aprobación y devolución pasan a la fase de Equipos, cuando existan tareas de miembros.
 
 ### Fase 4: Equipos
 
 - Cada usuario comparte su código desde el perfil y puede regenerarlo (el código anterior deja de servir).
 - Quien ingresa un código válido agrega a ese usuario como compañero sin aprobación; la relación es mutua y se puede eliminar.
 - El dueño elige qué compañeros participan en cada proyecto y les asigna tareas; los miembros ven todas las tareas del proyecto y solo mueven las suyas. Las Policies, `project_user` y `tasks.assignee_id` ya están preparados para ello.
-- Gestión de compañeros y de miembros por proyecto en el frontend; comentarios de aprobación/devolución si no quedaron cubiertos en la fase 3.
+- **Aprobación y devolución con comentario:** el dueño aprueba las tareas de los miembros o las devuelve a **En proceso** con un comentario; las tareas del dueño siguen pasando directo a **Aprobada**.
+- Gestión de compañeros y de miembros por proyecto en el frontend.
 
 ### Fase 5: Google y despliegue
 
@@ -69,9 +72,8 @@ Estas reglas son permanentes y aplican a todas las fases en las que sean relevan
 
 ## Decisiones abiertas para fases futuras
 
-Estas decisiones no bloquean la fase 1 y se resolverán con el dueño cuando se inicie la fase correspondiente:
+Estas decisiones no bloquean las fases actuales y se resolverán con el dueño cuando se inicie la fase correspondiente:
 
 - Qué ocurre con las tareas asignadas si un miembro deja de participar en un proyecto o si se elimina la relación de compañeros.
-- Si el dueño puede mover a mano una tarea propia entre columnas o solo crearla y editarla.
-- Cómo se gestiona el paso a **Aprobada** de una tarea del dueño cuando la mueve él mismo en el tablero.
+- Cómo se muestran y conservan los comentarios de aprobación y devolución (fase de Equipos).
 - Detalles del acceso con Google y de la plataforma de despliegue.

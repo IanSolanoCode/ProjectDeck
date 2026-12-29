@@ -10,72 +10,69 @@ El alcance y las reglas de negocio están en `docs/PLAN.md`.
 - **Documentación para agentes:** completada.
 - **Fase 1 — Autenticación:** completada y verificada contra MySQL.
 - **Fase 2 — Proyectos y tareas:** completada y verificada contra MySQL (solo el dueño; base preparada para miembros).
-- **Fase 3 — Kanban:** pendiente (siguiente fase; solo se inicia cuando el dueño lo pida).
+- **Fase 3 — Tablero Kanban:** completada y verificada contra MySQL (arrastrar y soltar con ratón y táctil, orden persistente).
+- **Fase 4 — Equipos:** pendiente (siguiente fase; incluye compañeros, miembros por proyecto, asignación y comentarios de aprobación/devolución). Solo se inicia cuando el dueño lo pida.
 
 ## Hecho
 
 - **Backend base** (`backend/api/`): Laravel 13.49 + Sanctum 4.5; CORS con credenciales, dominios stateful, `GET /api/health`, `GET /sanctum/csrf-cookie`.
-- **Base de datos MySQL:** base `projectdeck`; migraciones ejecutadas: `users` (con `friend_code` único), `projects`, `project_user`, `tasks`, `cache`, `jobs`, `personal_access_tokens` y `sessions`.
-- **Autenticación (fase 1):** registro, login, logout y usuario actual con Sanctum SPA (cookies, CSRF); `friend_code` `PD-XXXX-XXXX`; validación y mensajes en español; límite de intentos (login 5 fallos/min por correo + IP; registro 5 peticiones/min por IP); 22 tests de autenticación.
-- **Proyectos y tareas (fase 2):**
-  - Tablas `projects` (`owner_id`), `project_user` (pivote de miembros, creado vacío y sin endpoints) y `tasks` (`project_id`, `assignee_id` nullable con `nullOnDelete`, `title`, `description`, `priority`, `due_date`, `status`, `approved_at`).
-  - Endpoints CRUD completos: `/api/projects` y `/api/projects/{project}/tasks` (rutas anidadas con `->scoped()`), con `ProjectResource`, `TaskResource`, Form Requests y mensajes en español.
-  - Enums `TaskStatus` (`todo`, `in_progress`, `in_review`, `approved`) y `TaskPriority` (`low`, `medium`, `high`), con etiquetas en español en la UI.
-  - Permisos con `ProjectPolicy` y `TaskPolicy` (solo el dueño en esta fase); `403` y `404` de la API en español desde `bootstrap/app.php`.
-  - `TaskWorkflow`: las tareas del dueño pasan directo a **Aprobada** al pedir «En revisión»; `approved_at` se marca al aprobar y se limpia al salir de Aprobada. Una tarea **sin responsable** conserva «En revisión».
-  - Al crear una tarea el responsable es siempre el dueño; la API ignora cualquier `assignee_id` enviado por el cliente. La API y la UI soportan `assignee: null` («Sin responsable»), incluido el caso de borrar al responsable (`nullOnDelete`).
-  - Tests nuevos: `ProjectCrudTest`, `ProjectAuthorizationTest`, `TaskCrudTest`, `TaskAuthorizationTest` y `TaskStatusTest` (32 tests nuevos; 56 en total con los de autenticación y ejemplo).
-- **Frontend (fase 2):**
-  - Vistas `ProjectsView` (`/proyectos`) y `ProjectDetailView` (`/proyectos/:id`) con estados de carga, vacío y error (`StatePanel`), modales de formulario (`ModalDialog`, `ProjectFormModal`, `TaskFormModal`) y confirmación antes de borrar (`ConfirmDialog`).
-  - `ProjectCard`, `TaskItem` (prioridad, fecha límite, responsable o «Sin responsable», selector de estado con actualización inmediata), `FormField` ampliado con `textarea` y `select`.
-  - Stores `projects` y `tasks` (Pinia, estilo setup), servicios `projects.js` y `tasks.js` (CSRF antes de mutar) y constantes de estados/prioridades en `constants/tasks.js`.
-  - Rutas protegidas `/proyectos` y `/proyectos/:id`; navegación con sesión «Proyectos · Mi perfil»; tras login/registro se va a `/proyectos` (se respeta `?redirect=`); interceptor central de `401` que limpia la sesión y vuelve al login.
-  - `HomeView` actualizada al estado real del producto; sin etiquetas de fase en la interfaz.
-- **Documentación:** `AGENTS.md` raíz, `backend/api/AGENTS.md`, `frontend/AGENTS.md`, `opencode.json`, `docs/PLAN.md`, este archivo y `README.md` actualizados.
+- **Base de datos MySQL:** base `projectdeck`; migraciones ejecutadas: `users` (con `friend_code` único), `projects`, `project_user`, `tasks` (con `position`), `cache`, `jobs`, `personal_access_tokens` y `sessions`.
+- **Autenticación (fase 1):** registro, login, logout y usuario actual con Sanctum SPA (cookies, CSRF); `friend_code` `PD-XXXX-XXXX`; validación y mensajes en español; límite de intentos (login 5 fallos/min por correo + IP; registro 5 peticiones/min por IP).
+- **Proyectos y tareas (fase 2):** CRUD completo con Policies (solo el dueño), `TaskWorkflow` (tareas del dueño en «En revisión» → «Aprobada»; sin responsable se queda en «En revisión»; `approved_at` coherente), `assignee_id` nullable con `nullOnDelete` y soporte de «Sin responsable».
+- **Tablero Kanban (fase 3):**
+  - Migración `add_position_to_tasks_table`: columna `position` (unsigned int, default 0), backfill por proyecto+estado e índice `(project_id, status, position)`; se conserva `(project_id, status)` porque lo necesita la clave foránea de `project_id`.
+  - Servicio `TaskBoard`: posiciones contiguas `0..n-1` por `(proyecto, estado)`; crea al final del carril, cambia estado colocando al final del destino, mueve a carril+índice, borra renumerando; todo en transacción con `lockForUpdate` y usando `TaskWorkflow` como única fuente de la regla de estados.
+  - Endpoint `PATCH /api/projects/{project}/tasks/{task}/move` (`MoveTaskRequest`, `TaskPolicy::move`, ruta anidada con `->scoped()`): recibe `{ status, position }`, valida en español (`422`), devuelve el tablero completo agrupado por carril y ordenado por `position`. `TaskResource` incluye `position`.
+  - `GET /tasks` ordena por carril y `position`; `POST` y `PATCH` usan `TaskBoard`; `DELETE` renumera el carril.
+  - Tests nuevos `TaskBoardTest` (13 tests) y casos de `/move` en `TaskAuthorizationTest`: 69 tests en total.
+- **Frontend (fase 3):**
+  - Dependencia `vue-draggable-plus` 0.6.1 (SortableJS 1.15).
+  - `KanbanBoard.vue`: grupos **Por hacer**, **En proceso** y **Terminadas** (con carriles **En revisión** y **Aprobada**); en escritorio tres grupos en fila y en móvil columnas apiladas.
+  - `KanbanLane.vue`: lista ordenable con `VueDraggable`, asa `.drag-handle`, animación, `forceFallback`, auto-scroll (`scroll`, `bubbleScroll`) y zona de soltado vacía («Suelta una tarea aquí»).
+  - `KanbanCard.vue` (sustituye a `TaskItem`): asa de arrastre visible y táctil, título, prioridad, fecha límite, responsable o «Sin responsable», **selector de estado** como alternativa sin arrastrar, Editar y Eliminar.
+  - `stores/tasks.js`: `movingTaskId`, `boardError`, `moveTask()` (reemplaza `tasks` con el tablero normalizado) y `refreshTasks()` (recarga silenciosa); las acciones de selector, edición, creación y borrado mantienen las posiciones sincronizadas.
+  - **Rollback + recarga:** si `/move` falla, `KanbanBoard` restaura la foto previa al arrastre (la tarjeta vuelve a su sitio) y justo después llama a `refreshTasks(projectId)` para mostrar lo que realmente quedó guardado; si la recarga también falla, se queda la foto original con el error visible.
+  - `ProjectDetailView` usa el tablero; si no hay tareas muestra el CTA y los cuatro carriles vacíos. Se eliminó `TaskItem.vue`.
+- **Documentación:** `docs/PLAN.md` actualizado (fase 3 Kanban; comentarios de aprobación/devolución movidos a la fase 4; decisiones abiertas al día), `README.md` y este archivo. `AGENTS.md` de backend y frontend con las convenciones del tablero.
 
 ## Pendiente
 
-- **Fase 3 — Kanban:** tablero con las cuatro columnas y arrastrar y soltar respetando permisos y reglas de estado; aprobación/devolución con comentario cuando existan tareas de miembros.
-- **Fase 4 — Equipos:** agregar compañeros por código sin aprobación, relación mutua y eliminable, regenerar código; seleccionar miembros por proyecto y asignarles tareas (las Policies, `project_user` y `tasks.assignee_id` ya están preparados).
+- **Fase 4 — Equipos:** agregar compañeros por código sin aprobación, relación mutua y eliminable, regenerar código; seleccionar miembros por proyecto y asignarles tareas; los miembros ven todas las tareas y solo mueven las suyas; **aprobación y devolución con comentario** para tareas de miembros (el dueño aprueba o devuelve a En proceso con un comentario; las suyas siguen pasando directo a Aprobada).
 - **Fase 5 — Google y despliegue.**
-- **Tests de frontend:** no hay runner JS configurado; la verificación del frontend es build + navegador real. Las pruebas de contrato viven en el backend.
-- **Filtros, búsqueda, paginación y notificaciones:** no se incluyeron en la fase 2 (no estaban pedidos).
+- **Tests de frontend:** no hay runner JS configurado; la verificación del frontend es build + navegador real (ratón y táctil vía CDP). Las pruebas de contrato viven en el backend.
+- **Filtros, búsqueda, paginación y notificaciones:** no incluidas (no pedidas).
 - **Copiar código en el perfil:** en el navegador automatizado el portapapeles rechazó el permiso y se mostró el aviso alternativo; conviene confirmarlo en un navegador normal.
 
 ## Decisiones tomadas
 
-- **Stack:** Laravel 13 + PHP 8.4 + MySQL 8 + Sanctum 4.5; Vue 3 + Vite 8 + Vue Router 4 + Pinia 4 + axios (JavaScript, sin TypeScript).
-- **Autenticación SPA con cookies:** Sanctum stateful, sin tokens Bearer; CSRF con `/sanctum/csrf-cookie` antes de cada petición que modifica datos.
-- **Sesiones en archivo:** `SESSION_DRIVER=file`.
+- **Stack:** Laravel 13 + PHP 8.4 + MySQL 8 + Sanctum 4.5; Vue 3 + Vite 8 + Vue Router 4 + Pinia 4 + axios (JavaScript, sin TypeScript); `vue-draggable-plus` 0.6.1 para el arrastre.
+- **Autenticación SPA con cookies:** Sanctum stateful, sin tokens Bearer; CSRF con `/sanctum/csrf-cookie` antes de cada petición que modifica datos; `SESSION_DRIVER=file`.
 - **Contrato de autenticación:** registro `201`, login `200`, logout `204`, usuario `200`, validación/credenciales `422`, invitado `401`, límite `429`; recursos con envoltura `{ "data": ... }`.
-- **Código de compañero:** `friend_code` único de 12 caracteres (`PD-XXXX-XXXX`, alfabeto sin `0/O/1/I/L`), generado al registrarse; regenerarlo y gestionar compañeros es de la fase de Equipos.
-- **Proyectos:** solo `name` y `description`; borrado físico en cascada (con confirmación en la UI); sin papelera ni archivado.
-- **Tareas:** `title`, `description`, `priority` (`low`/`medium`/`high`, por defecto `medium`), `due_date` nullable (`AAAA-MM-DD`), `status` (`todo` por defecto), `approved_at` y `assignee_id` **nullable con `nullOnDelete`**. En esta fase el responsable al crear es siempre el dueño; la API no permite cambiarlo.
-- **«Sin responsable»:** la API devuelve `"assignee": null` y la UI lo muestra como «Sin responsable»; en una tarea sin responsable, «En revisión» no se convierte en «Aprobada».
-- **Estados:** si el dueño elige «En revisión» en una tarea suya, se guarda como **Aprobada** con `approved_at`; «Aprobada» también se puede elegir directamente; salir de Aprobada limpia `approved_at`. El selector muestra siempre lo que devuelve el servidor.
-- **Permisos:** `ProjectPolicy` y `TaskPolicy` solo permiten al dueño en esta fase; `project_user` queda creada para miembros futuros sin rehacer tablas. `403` y `404` de la API en español.
-- **Límite de intentos:** login 5 fallos/minuto por correo + IP (se limpia al acertar); registro 5 peticiones/minuto por IP (limitador nombrado `register`).
-- **Idioma:** `APP_LOCALE=es` con `lang/es/`; documentación, UI y mensajes en español, identificadores en inglés.
-- **Estado en el cliente:** el usuario vive solo en memoria (Pinia); nada en `localStorage`/`sessionStorage`.
-- **Interfaz:** sin etiquetas de fase ni notas internas; tras login/registro se entra a `/proyectos`; el perfil sigue en la navegación.
+- **Código de compañero:** `friend_code` único de 12 caracteres (`PD-XXXX-XXXX`), generado al registrarse; regenerarlo y gestionar compañeros es de la fase de Equipos.
+- **Proyectos:** solo `name` y `description`; borrado físico en cascada (con confirmación en la UI).
+- **Tareas:** `title`, `description`, `priority` (`low`/`medium`/`high`, por defecto `medium`), `due_date` nullable (`AAAA-MM-DD`), `status`, `position`, `approved_at` y `assignee_id` nullable con `nullOnDelete`. Al crear, el responsable es siempre el dueño; la API no permite cambiarlo.
+- **«Sin responsable»:** la API devuelve `"assignee": null` y la UI muestra «Sin responsable»; en una tarea sin responsable, «En revisión» no se convierte en «Aprobada» (también al arrastrar).
+- **Estados:** si el dueño elige «En revisión» (selector o arrastre) en una tarea suya, se guarda como **Aprobada** con `approved_at`; «Aprobada» también se puede elegir directamente; salir de Aprobada limpia `approved_at`; reordenar dentro de Aprobada lo conserva. El selector muestra siempre lo que devuelve el servidor.
+- **Tablero y orden:** `position` contigua `0..n-1` por `(proyecto, estado)`, renumerada por `TaskBoard` en transacción con `lockForUpdate`. Crear o cambiar estado con el selector/modal coloca al final del carril destino; el índice dentro del carril se cambia arrastrando.
+- **API de arrastre:** `PATCH /api/projects/{project}/tasks/{task}/move` con `{ status, position }`; `position` se ajusta al tamaño del carril; errores de validación en español; devuelve el tablero completo agrupado por carril (todo, in_progress, in_review, approved) y ordenado por `position`.
+- **UI del tablero:** arrastre optimista con foto previa; solo el asa inicia el arrastre en táctil (zona táctil amplia, `touch-action: none`), auto-scroll al acercarse a los bordes; el selector de estado se conserva como alternativa sin arrastrar y no se añaden botones de subir/bajar en esta fase.
+- **Error al guardar un movimiento:** primero se restaura la tarjeta a su sitio original y luego se vuelven a pedir las tareas al servidor; no se asume que un error signifique que no se guardó nada. Si la recarga también falla, queda la foto original y el error visible.
+- **Comentarios de aprobación/devolución:** fuera de la fase 3; se implementan en la fase de Equipos junto con los miembros.
+- **Interfaz:** sin etiquetas de fase; tras login/registro se entra a `/proyectos`.
 - **Laravel Boost:** no se instala.
 
 ## Verificación de la última tarea
 
-- `php artisan migrate` contra MySQL: correcto (migraciones `create_projects_table`, `create_project_user_table`, `create_tasks_table`).
-- `php artisan test`: **56 tests pasados, 466 aserciones** (24 previos + 32 de proyectos y tareas).
+- **Migración MySQL:** `add_position_to_tasks_table` aplicada. En el primer intento InnoDB rechazó eliminar el índice `(project_id, status)` porque lo usa la FK de `project_id`; se corrigió la migración para conservar ese índice y añadir `(project_id, status, position)`. La columna parcial se revirtió y la migración se reejecutó sin perder la tarea existente (quedó con `position = 0`).
+- `php artisan test`: **69 tests pasados, 596 aserciones** (13 nuevos de tablero/orden y casos de `/move` en autorización).
 - `vendor/bin/pint --test`: correcto.
 - `npm run build`: correcto.
-- **Navegador real contra MySQL** (`http://localhost:5173` + `http://localhost:8000`):
-  - Registro → `/proyectos` con estado vacío; crear proyecto vacío → `422` con error en español; crear «Rediseño web» → `201`, modal cerrado y tarjeta con contadores.
-  - Detalle de proyecto: estado vacío de tareas; crear tarea vacía → `422`; crear tarea con prioridad alta, fecha `2026-12-30` y estado «En proceso» → `201`, tarjeta con responsable «Ana Pérez» y fecha «30 dic 2026».
-  - Crear tarea en «En revisión» → el servidor la guarda como «Aprobada»; cambio rápido del selector «En revisión» → «Aprobada» en otra tarea del dueño.
-  - Editar tarea: validación de título vacío (`422`), cambio de título, prioridad, estado y fecha vacía → `200`, tarjeta actualizada («Sin fecha límite»).
-  - Borrar tarea: diálogo `alertdialog` con foco en Cancelar; cancelar conserva la tarea; confirmar → `204` y la tarea desaparece.
-  - Tarea **sin responsable** creada en MySQL para la prueba: la tarjeta muestra «Sin responsable»; el modal de edición muestra «Sin responsable» y el aviso «Esta tarea no tiene responsable…»; cambiar a «En revisión» la deja en «En revisión»; «Aprobada» funciona.
-  - Editar proyecto → `200`; al volver a `/proyectos` la tarjeta muestra «2 tareas · 1 aprobada».
-  - Proyecto inexistente `/proyectos/999999` → panel de error con «Recurso no encontrado.» y botones Reintentar / Volver a mis proyectos.
-  - Eliminar proyecto: confirmación con aviso de borrado en cascada; cancelar no borra; confirmar → `204`, vuelve a `/proyectos` con el estado vacío.
-  - Aislamiento entre usuarios contra la API real: un segundo usuario recibe `403` en español al ver, editar o borrar el proyecto y las tareas del primero, y ve su propia lista vacía.
-- **Visual:** capturas a 1440 px y 390 px reales de proyectos, detalle y modal de tarea, sin desbordamiento horizontal; navegación «Proyectos · Mi perfil» y sin etiquetas de fase.
-- **Limpieza:** usuarios de prueba (`ana.fase2@projectdeck.test`, `luis.fase2@projectdeck.test`) eliminados; se conservó el usuario `juan` que ya existía. Proyectos y tareas de prueba eliminados (cascada). Caché limpiada. Servidores detenidos.
+- **Navegador real contra MySQL (Chrome vía CDP, eventos reales de ratón y de dedo):**
+  - Ratón: reordenar dentro de «Por hacer»; mover «Escribir guía» a «En proceso» en un índice intermedio; soltar una tarea del dueño en «En revisión» → aparece en «Aprobada» (posición pedida, `approved_at`); mover una tarea sin responsable desde «En revisión» a «En proceso» (el carril vacío muestra «Suelta una tarea aquí») y de vuelta al carril vacío de «En revisión» → se queda en «En revisión» con «Sin responsable».
+  - Recarga: el orden y los estados se mantienen; comprobado también en MySQL (`position` contigua por carril).
+  - Fallo con `/move` bloqueado: la tarjeta vuelve a su sitio, aparece el error y se dispara `GET /api/projects/3/tasks` para resincronizar; el estado visible coincide con el servidor.
+  - **Respuesta de `/move` cortada después de que el servidor guardó** (fallo inducido en la fase de respuesta con CDP Fetch): la tarjeta vuelve, se recargan las tareas y termina en la posición realmente persistida en MySQL, con el error visible.
+  - Táctil (390 px, `Input.dispatchTouchEvent`): reordenar dentro de «En proceso», mover a «Por hacer» vacío, soltar en «En revisión» una tarea del dueño → acaba en «Aprobada»; auto-scroll comprobado (la página se desplazó durante el arrastre y la tarjeta terminó en el carril destino).
+  - Selector de estado sin arrastrar: «Propuesta de portada» (sin responsable) pasa a «En proceso» al final del carril y vuelve a «En revisión»; crear tarea con el modal la añade al final de «Por hacer»; eliminarla con confirmación renumera y sincroniza el tablero.
+  - Visual: capturas a 1440 px y 390 px; sin desbordamiento horizontal; en móvil las columnas y los carriles de Terminadas se apilan, asa táctil de 40×42 px y texto de ayuda legible.
+- **Limpieza:** usuario de prueba `ana.kanban@projectdeck.test` eliminado (proyecto y tareas en cascada); los datos que ya existían de otro usuario (`juan`: proyecto «libreria», tarea «inicio») quedaron intactos. Caché limpiada, servidores y Chrome de prueba detenidos.

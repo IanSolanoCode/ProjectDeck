@@ -20,6 +20,16 @@ export async function updateTask(projectId, taskId, payload) {
   return data.data
 }
 
+/**
+ * Mueve una tarea en el tablero (carril e índice) y devuelve el tablero completo normalizado.
+ */
+export async function moveTask(projectId, taskId, payload) {
+  await ensureCsrfCookie()
+  const { data } = await api.patch(`/projects/${projectId}/tasks/${taskId}/move`, payload)
+
+  return data.data
+}
+
 export async function deleteTask(projectId, taskId) {
   await ensureCsrfCookie()
   await api.delete(`/projects/${projectId}/tasks/${taskId}`)

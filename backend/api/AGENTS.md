@@ -15,6 +15,7 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - **Validación:** siempre con Form Requests en `app/Http/Requests/` (autorización + reglas + `messages()`/`attributes()` cuando haga falta). No validar con `$request->validate()` en el controlador salvo casos triviales.
 - **Respuestas:** usar API Resources (`app/Http/Resources/`) con la envoltura estándar `{ "data": ... }`. Los errores usan el formato JSON de Laravel (`message`, `errors`). JSON en `snake_case`.
 - **Recursos anidados y permisos:** las rutas anidadas se registran con `->scoped()` (una tarea de otro proyecto da `404`) y se autorizan con Policies. Los `403` y `404` de la API se traducen al español en `bootstrap/app.php`; si un borrado es en cascada, se documenta en la migración y se prueba.
+- **Orden del tablero:** cualquier operación que cree, cambie de estado, mueva o borre tareas pasa por `TaskBoard` (posiciones contiguas `0..n-1` por `proyecto + estado`, transacción con `lockForUpdate`). `TaskWorkflow` sigue siendo la única fuente de la regla de estados y de `approved_at`. `PATCH .../move` devuelve el tablero completo agrupado por carril y ordenado por `position`; no dupliques lógica de orden en los controladores.
 - **Cambios de esquema:** siempre en una migración nueva; no editar migraciones ya ejecutadas.
 - **Textos:** los archivos de idioma viven en `lang/es/`. Los nombres de clases, columnas y variables van en inglés; los mensajes visibles al usuario, en español.
 

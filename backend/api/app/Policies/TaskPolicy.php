@@ -30,6 +30,15 @@ class TaskPolicy
         return $task->project->owner_id === $user->id;
     }
 
+    /**
+     * Mover en el tablero (cambiar de carril y/o reordenar).
+     * En esta fase solo el dueño; en Equipos se permitirá al miembro sobre sus tareas.
+     */
+    public function move(User $user, Task $task): bool
+    {
+        return $task->project->owner_id === $user->id;
+    }
+
     public function delete(User $user, Task $task): bool
     {
         return $task->project->owner_id === $user->id;

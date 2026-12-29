@@ -2,10 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import KanbanBoard from '../components/KanbanBoard.vue'
 import ProjectFormModal from '../components/ProjectFormModal.vue'
 import StatePanel from '../components/StatePanel.vue'
 import TaskFormModal from '../components/TaskFormModal.vue'
-import TaskItem from '../components/TaskItem.vue'
 import { useProjectsStore } from '../stores/projects'
 import { useTasksStore } from '../stores/tasks'
 
@@ -79,6 +79,7 @@ async function confirmDeleteProject() {
 function openTaskCreate() {
   tasks.clearErrors()
   tasks.clearStatusError()
+  tasks.clearBoardError()
   editingTask.value = null
   showTaskForm.value = true
 }
@@ -86,6 +87,7 @@ function openTaskCreate() {
 function openTaskEdit(task) {
   tasks.clearErrors()
   tasks.clearStatusError()
+  tasks.clearBoardError()
   editingTask.value = task
   showTaskForm.value = true
 }
@@ -98,6 +100,7 @@ function closeTaskForm() {
 
 function askDeleteTask(task) {
   tasks.clearErrors()
+  tasks.clearBoardError()
   taskToDelete.value = task
 }
 
@@ -118,9 +121,6 @@ async function confirmDeleteTask() {
   }
 }
 
-async function changeTaskStatus(task, status) {
-  await tasks.updateTaskStatus(projectId.value, task.id, status)
-}
 </script>
 
 <template>
@@ -231,29 +231,25 @@ async function changeTaskStatus(task, status) {
           </button>
         </StatePanel>
 
-        <StatePanel
-          v-else-if="tasks.tasks.length === 0"
-          tone="empty"
-          title="Este proyecto todavía no tiene tareas"
-          text="Añade la primera tarea con su prioridad, fecha límite y estado."
-        >
-          <button type="button" class="button button--primary" @click="openTaskCreate">
-            Crear la primera tarea
-          </button>
-        </StatePanel>
+        <template v-else>
+          <div v-if="tasks.tasks.length === 0" class="tasks-empty">
+            <div>
+              <p class="tasks-empty__title">Este proyecto todavía no tiene tareas</p>
+              <p class="tasks-empty__text">
+                Crea la primera tarea y arrástrala entre carriles cuando quieras.
+              </p>
+            </div>
+            <button type="button" class="button button--primary" @click="openTaskCreate">
+              Crear la primera tarea
+            </button>
+          </div>
 
-        <ul v-else class="tasks-list">
-          <li v-for="task in tasks.tasks" :key="task.id">
-            <TaskItem
-              :task="task"
-              :updating="tasks.updatingStatusId === task.id"
-              :error="tasks.statusErrorTaskId === task.id ? tasks.statusError : ''"
-              @edit="openTaskEdit(task)"
-              @delete="askDeleteTask(task)"
-              @status-change="changeTaskStatus(task, $event)"
-            />
-          </li>
-        </ul>
+          <KanbanBoard
+            :project-id="projects.currentProject.id"
+            @edit="openTaskEdit"
+            @delete="askDeleteTask"
+          />
+        </template>
       </section>
 
       <ProjectFormModal
@@ -299,7 +295,7 @@ async function changeTaskStatus(task, status) {
   display: flex;
   flex-direction: column;
   gap: clamp(18px, 2.6vw, 28px);
-  width: min(100%, 1100px);
+  width: min(100%, 1200px);
   margin: 0 auto;
 }
 
@@ -437,12 +433,28 @@ async function changeTaskStatus(task, status) {
   height: 15px;
 }
 
-.tasks-list {
+.tasks-empty {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 16px 18px;
+  border: 1px dashed #b3c4d9;
+  border-radius: 16px;
+  background: rgba(248, 250, 253, 0.84);
+}
+
+.tasks-empty__title {
+  font-size: 0.98rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.tasks-empty__text {
+  margin-top: 3px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--muted);
 }
 </style>

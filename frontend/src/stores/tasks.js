@@ -5,6 +5,7 @@ import {
   createTask as createTaskRequest,
   deleteTask as deleteTaskRequest,
   fetchTasks as fetchTasksRequest,
+  moveTask as moveTaskRequest,
   updateTask as updateTaskRequest,
 } from '../services/tasks'
 
@@ -14,14 +15,20 @@ export const useTasksStore = defineStore('tasks', () => {
   const saving = ref(false)
   const deleting = ref(false)
   const updatingStatusId = ref(null)
+  const movingTaskId = ref(null)
   const errorMessage = ref('')
   const fieldErrors = ref({})
+  const boardError = ref('')
   const statusError = ref('')
   const statusErrorTaskId = ref(null)
 
   function clearErrors() {
     errorMessage.value = ''
     fieldErrors.value = {}
+  }
+
+  function clearBoardError() {
+    boardError.value = ''
   }
 
   function clearStatusError() {
@@ -49,6 +56,7 @@ export const useTasksStore = defineStore('tasks', () => {
   async function fetchTasks(projectId) {
     clearErrors()
     clearStatusError()
+    clearBoardError()
     loading.value = true
     tasks.value = []
 
@@ -65,14 +73,28 @@ export const useTasksStore = defineStore('tasks', () => {
     }
   }
 
+  /**
+   * Vuelve a pedir las tareas al servidor sin mostrar la pantalla de carga.
+   * Se usa tras un error de /move para enseñar lo que realmente quedó guardado.
+   */
+  async function refreshTasks(projectId) {
+    try {
+      tasks.value = await fetchTasksRequest(projectId)
+
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async function createTask(projectId, payload) {
     clearErrors()
+    clearBoardError()
     saving.value = true
 
     try {
       const task = await createTaskRequest(projectId, payload)
 
-      // El backend devuelve las tareas ordenadas de la más antigua a la más nueva.
       tasks.value.push(task)
 
       return task
@@ -87,11 +109,15 @@ export const useTasksStore = defineStore('tasks', () => {
 
   async function updateTask(projectId, taskId, payload) {
     clearErrors()
+    clearBoardError()
     saving.value = true
 
     try {
       const task = await updateTaskRequest(projectId, taskId, payload)
       replaceTask(task)
+
+      // Si cambió el estado, el backend pudo renumerar el carril origen.
+      await refreshTasks(projectId)
 
       return task
     } catch (error) {
@@ -104,15 +130,41 @@ export const useTasksStore = defineStore('tasks', () => {
   }
 
   /**
-   * Cambio rápido de estado desde el selector de la tarjeta.
+   * Arrastrar y soltar: el backend devuelve el tablero completo ya normalizado
+   * (incluido el estado real si la regla lo cambió, p. ej. En revisión → Aprobada).
+   */
+  async function moveTask(projectId, taskId, payload) {
+    clearBoardError()
+    movingTaskId.value = taskId
+
+    try {
+      tasks.value = await moveTaskRequest(projectId, taskId, payload)
+
+      return true
+    } catch (error) {
+      const { message } = normalizeApiError(error)
+      boardError.value = message
+
+      return false
+    } finally {
+      movingTaskId.value = null
+    }
+  }
+
+  /**
+   * Cambio de estado desde el selector de la tarjeta.
    */
   async function updateTaskStatus(projectId, taskId, status) {
     clearStatusError()
+    clearBoardError()
     updatingStatusId.value = taskId
 
     try {
       const task = await updateTaskRequest(projectId, taskId, { status })
       replaceTask(task)
+
+      // El backend coloca la tarea al final del carril destino y renumera el origen.
+      await refreshTasks(projectId)
 
       return task
     } catch (error) {
@@ -128,6 +180,7 @@ export const useTasksStore = defineStore('tasks', () => {
 
   async function deleteTask(projectId, taskId) {
     clearErrors()
+    clearBoardError()
     deleting.value = true
 
     try {
@@ -137,6 +190,9 @@ export const useTasksStore = defineStore('tasks', () => {
       if (statusErrorTaskId.value === taskId) {
         clearStatusError()
       }
+
+      // El backend renumera el carril; sincronizamos posiciones reales.
+      await refreshTasks(projectId)
 
       return true
     } catch (error) {
@@ -154,7 +210,9 @@ export const useTasksStore = defineStore('tasks', () => {
     saving.value = false
     deleting.value = false
     updatingStatusId.value = null
+    movingTaskId.value = null
     clearErrors()
+    clearBoardError()
     clearStatusError()
   }
 
@@ -164,15 +222,20 @@ export const useTasksStore = defineStore('tasks', () => {
     saving,
     deleting,
     updatingStatusId,
+    movingTaskId,
     errorMessage,
     fieldErrors,
+    boardError,
     statusError,
     statusErrorTaskId,
     clearErrors,
+    clearBoardError,
     clearStatusError,
     fetchTasks,
+    refreshTasks,
     createTask,
     updateTask,
+    moveTask,
     updateTaskStatus,
     deleteTask,
     clear,

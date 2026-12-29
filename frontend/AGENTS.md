@@ -41,6 +41,7 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - Reutilizar los componentes y el lenguaje visual existente (tarjetas, columnas del tablero, badges) antes de crear nuevos.
 - Estados de carga, vacío y error con `StatePanel`; formularios en modales con `ModalDialog`; cualquier borrado pide confirmación explícita con `ConfirmDialog`.
 - Los selectores de estado muestran siempre el estado que devuelve el servidor (por ejemplo, «En revisión» → «Aprobada» en tareas del dueño) y vuelven al valor actual mientras la petición está en curso.
+- **Tablero Kanban:** el arrastre usa `vue-draggable-plus` (SortableJS) con un asa `.drag-handle` (solo el asa inicia el arrastre; `touch-action: none` y auto-scroll). Las columnas locales son optimistas; antes de arrastrar se guarda una foto. Si `/move` falla, primero se restaura la foto (la tarjeta vuelve a su sitio) y después se llama a `refreshTasks()` para mostrar lo que realmente quedó guardado: no asumas que un error significa que no se guardó nada. El selector de estado se mantiene siempre como alternativa sin arrastrar.
 - Formularios: `<label>` asociado a cada campo, atributos `autocomplete` correctos, `aria-invalid` y `aria-describedby` en campos con error, errores junto al campo, resumen con `role="alert"`, botón deshabilitado mientras envía y foco visible.
 - Responsive desde 320 px (sin scroll horizontal), contraste suficiente y respeto por `prefers-reduced-motion`.
 - Usar componentes semánticos (`<header>`, `<main>`, `<nav>`, `<section>`, `<form>`) y un solo `<h1>` por vista.

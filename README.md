@@ -2,7 +2,7 @@
 
 Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) para proyectos personales o de equipos pequeños.
 
-**Estado actual:** estructura base, autenticación con correo y contraseña y gestión de proyectos y tareas. Por ahora **solo el dueño** ve y modifica sus proyectos y es el responsable de las tareas. Todavía **no** incluye el tablero Kanban con arrastrar y soltar, compañeros/miembros ni Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
+**Estado actual:** estructura base, autenticación con correo y contraseña, gestión de proyectos y tareas y **tablero Kanban con arrastrar y soltar** (ratón y táctil). Por ahora **solo el dueño** ve y modifica sus proyectos y es el responsable de las tareas. Todavía **no** incluye compañeros/miembros, comentarios de aprobación/devolución ni Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
 
 ## Stack
 
@@ -10,6 +10,7 @@ Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **En revi
 |---|---|
 | Backend | Laravel 13.49 (PHP 8.4), Sanctum 4.5, MySQL 8.0 |
 | Frontend | Vue 3.5, Vite 8, Vue Router 4, Pinia 4, axios 1.x (JavaScript) |
+| Arrastrar y soltar | `vue-draggable-plus` 0.6.1 (envoltorio Vue 3 de SortableJS 1.15) |
 | Tipografías | Bricolage Grotesque y JetBrains Mono (instaladas localmente con Fontsource) |
 
 ## Estructura
@@ -24,23 +25,24 @@ ProjectDeck/
 ├── backend/api/                 API Laravel (ver backend/api/AGENTS.md)
 │   ├── app/Enums/               TaskStatus, TaskPriority
 │   ├── app/Http/Controllers/Api/  AuthController, ProjectController, TaskController
-│   ├── app/Http/Requests/       Auth/, Store/Update Project y Task
+│   ├── app/Http/Requests/       Auth/, Store/Update Project y Task, MoveTaskRequest
 │   ├── app/Http/Resources/      UserResource, ProjectResource, TaskResource
 │   ├── app/Models/              User, Project, Task
 │   ├── app/Policies/            ProjectPolicy, TaskPolicy
-│   ├── app/Services/            FriendCodeGenerator, TaskWorkflow
+│   ├── app/Services/            FriendCodeGenerator, TaskWorkflow, TaskBoard (orden del tablero)
 │   ├── app/Providers/AppServiceProvider.php   Limitador del registro
 │   ├── bootstrap/app.php        statefulApi() y errores 401/403/404 en español
 │   ├── config/cors.php          CORS con credenciales para el frontend
 │   ├── config/sanctum.php
 │   ├── lang/es/                 Mensajes de validación y autenticación
-│   ├── routes/api.php           health, auth, projects y tasks
-│   ├── database/migrations/     users, projects, project_user, tasks, cache, jobs, tokens
-│   └── tests/Feature/           Auth/, Projects/, Tasks/
+│   ├── routes/api.php           health, auth, projects, tasks y /move
+│   ├── database/migrations/     users, projects, project_user, tasks (con position), cache, jobs, tokens
+│   └── tests/Feature/           Auth/, Projects/, Tasks/ (incluye TaskBoardTest)
 └── frontend/                    SPA Vue (ver frontend/AGENTS.md)
     ├── src/
     │   ├── components/          AuthLayout, FormField, ModalDialog, ConfirmDialog, StatePanel,
-    │   │                        ProjectCard, ProjectFormModal, TaskItem, TaskFormModal, ...
+    │   │                        ProjectCard, ProjectFormModal, TaskFormModal, KanbanBoard,
+    │   │                        KanbanLane, KanbanCard, ...
     │   ├── constants/           tasks.js (estados, prioridades y etiquetas)
     │   ├── views/               HomeView, LoginView, RegisterView, ProfileView,
     │   │                        ProjectsView, ProjectDetailView
@@ -119,7 +121,7 @@ npm run dev
 | `/login` | Solo invitados | Iniciar sesión; admite `?redirect=` interno y por defecto lleva a `/proyectos` |
 | `/perfil` | Requiere sesión | Datos de la cuenta, código de compañero (con botón de copiar) y cerrar sesión |
 | `/proyectos` | Requiere sesión | Lista de proyectos propios con contadores; crear, editar y eliminar con confirmación |
-| `/proyectos/:id` | Requiere sesión | Detalle del proyecto y sus tareas: crear, editar, eliminar y cambiar estado con un selector |
+| `/proyectos/:id` | Requiere sesión | Tablero Kanban del proyecto: arrastrar y soltar entre carriles y para ordenar, selector de estado, crear/editar/eliminar tareas |
 
 Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. Si un invitado entra a una ruta protegida, el guard lo envía a `/login?redirect=...`. La sesión se mantiene al recargar: al arrancar, la app pregunta a `GET /api/user` quién es el usuario (una sola vez). Si la sesión caduca usando la app, el interceptor de `401` limpia el usuario y vuelve al login.
 
@@ -145,13 +147,14 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 | `GET /api/projects/{project}` | Detalle de un proyecto propio | `200` |
 | `PUT/PATCH /api/projects/{project}` | Editar nombre y/o descripción | `200` |
 | `DELETE /api/projects/{project}` | Borrar el proyecto y sus tareas en cascada | `204` |
-| `GET /api/projects/{project}/tasks` | Tareas del proyecto | `200` |
-| `POST /api/projects/{project}/tasks` | Crear tarea; el responsable se asigna al dueño | `201` |
+| `GET /api/projects/{project}/tasks` | Tareas del proyecto agrupadas por carril y ordenadas por `position` | `200` |
+| `POST /api/projects/{project}/tasks` | Crear tarea; el responsable se asigna al dueño y se coloca al final de su carril | `201` |
 | `GET /api/projects/{project}/tasks/{task}` | Detalle de una tarea | `200` |
-| `PUT/PATCH /api/projects/{project}/tasks/{task}` | Editar campos y/o estado (PATCH parcial permitido) | `200` |
-| `DELETE /api/projects/{project}/tasks/{task}` | Borrar la tarea | `204` |
+| `PUT/PATCH /api/projects/{project}/tasks/{task}` | Editar campos y/o estado (PATCH parcial permitido). Si cambia el estado, se coloca al final del carril destino | `200` |
+| `PATCH /api/projects/{project}/tasks/{task}/move` | Arrastrar y soltar: cuerpo `{ "status": "...", "position": 0 }`; devuelve **todo el tablero normalizado** | `200` |
+| `DELETE /api/projects/{project}/tasks/{task}` | Borrar la tarea y renumerar su carril | `204` |
 
-- **Permisos:** `ProjectPolicy` y `TaskPolicy` solo permiten acceder a los proyectos y tareas cuyo dueño es el usuario autenticado. Un invitado recibe `401`; otro usuario recibe `403` («No tienes permiso para realizar esta acción.»); una tarea que no pertenece al proyecto de la URL recibe `404` («Recurso no encontrado.»).
+- **Permisos:** `ProjectPolicy` y `TaskPolicy` solo permiten acceder a los proyectos y tareas cuyo dueño es el usuario autenticado (`TaskPolicy::move` incluida). Un invitado recibe `401`; otro usuario recibe `403` («No tienes permiso para realizar esta acción.»); una tarea que no pertenece al proyecto de la URL recibe `404` («Recurso no encontrado.»).
 - **Proyecto** (`name` obligatorio, máx. 255; `description` opcional, máx. 2000). Respuesta:
 
 ```json
@@ -168,7 +171,7 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 }
 ```
 
-- **Tarea** (`title` obligatorio, máx. 255; `description` opcional, máx. 5000; `priority` en `low|medium|high`, por defecto `medium`; `due_date` opcional con formato `AAAA-MM-DD`; `status` en `todo|in_progress|in_review|approved`, por defecto `todo`). Respuesta:
+- **Tarea** (`title` obligatorio, máx. 255; `description` opcional, máx. 5000; `priority` en `low|medium|high`, por defecto `medium`; `due_date` opcional con formato `AAAA-MM-DD`; `status` en `todo|in_progress|in_review|approved`, por defecto `todo`). Cada tarea tiene una `position` contigua (`0..n-1`) dentro de su carril. Respuesta:
 
 ```json
 {
@@ -180,6 +183,7 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
     "priority": "high",
     "due_date": "2026-12-30",
     "status": "in_progress",
+    "position": 0,
     "assignee": { "id": 1, "name": "Ana Pérez" },
     "approved_at": null,
     "created_at": "2026-12-28T20:10:00+00:00",
@@ -191,7 +195,17 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 - **Responsable:** al crear una tarea se asigna siempre al dueño del proyecto; cualquier `assignee_id` enviado por el cliente se ignora. `tasks.assignee_id` es nullable con `nullOnDelete`: si se borra el usuario responsable, la tarea permanece en el proyecto con `"assignee": null` y la UI muestra **«Sin responsable»**.
 - **Estados y aprobación del dueño:** etiquetas en la UI: `todo` → Por hacer, `in_progress` → En proceso, `in_review` → En revisión, `approved` → Aprobada. Si el dueño elige «En revisión» en una tarea suya, el servidor la guarda como **Aprobada** y marca `approved_at`; si sale de Aprobada, `approved_at` se limpia. En una tarea **sin responsable**, «En revisión» se conserva tal cual (no se aprueba sola); «Aprobada» sí se puede elegir directamente.
 - **Borrado:** eliminar un proyecto borra sus tareas en cascada. La UI siempre pide confirmación antes de borrar un proyecto o una tarea.
-- **Preparado para miembros:** la tabla `project_user` (vacía y sin endpoints en esta fase) y `tasks.assignee_id` ya existen para añadir compañeros y asignarles tareas más adelante sin rehacer las tablas.
+- **Preparado para miembros:** la tabla `project_user` (vacía y sin endpoints en esta fase) y `tasks.assignee_id` ya existen para añadir compañeros y asignarles tareas más adelante sin rehacer las tablas. El tablero y `TaskPolicy::move` también están listos para que los miembros muevan solo sus tareas en la fase de Equipos.
+
+### Tablero Kanban (arrastrar y soltar)
+
+- **Columnas:** **Por hacer** (`todo`), **En proceso** (`in_progress`) y **Terminadas**, que se divide en dos carriles: **En revisión** (`in_review`) y **Aprobada** (`approved`). El grupo Terminadas muestra el total y cada carril su contador.
+- **Librería:** `vue-draggable-plus` 0.6.1, envoltorio Vue 3 de SortableJS 1.15. Se eligió porque SortableJS funciona con dedo en móvil (el DnD nativo HTML5 no), su `v-model` mantiene sincronizadas las cuatro listas locales al mover entre carriles y expone las opciones necesarias: asa de arrastre, animación y auto-scroll. Alternativas descartadas: DnD nativo y DnD propio con Pointer Events.
+- **Arrastre:** cada tarjeta tiene un asa (`touch-action: none`); solo desde el asa se inicia el arrastre, así el resto de la tarjeta sigue haciendo scroll. En móvil las columnas se apilan y, al mantener el asa cerca del borde, la página se desplaza sola (auto-scroll). El **selector de estado** de cada tarjeta se conserva como alternativa sin arrastrar: mueve la tarea al final del carril destino (o la guarda como Aprobada si es del dueño y eliges En revisión).
+- **Reglas de estado en el backend:** al soltar una tarea del dueño en «En revisión», `TaskWorkflow` la guarda como **Aprobada** (`approved_at`) y el tablero devuelto la muestra en el carril Aprobada. Una tarea **sin responsable** en «En revisión» se queda en «En revisión».
+- **Guardado y error:** el movimiento se ve al instante (UI optimista) y se envía a `PATCH .../move` con el carril e índice finales. Si el backend responde correctamente, el store reemplaza sus tareas con el tablero normalizado de la respuesta. Si la petición falla, la tarjeta **vuelve primero a su sitio original**, se muestra el error y **después se vuelven a pedir las tareas al servidor** (`GET .../tasks`) para enseñar lo que realmente quedó guardado: un error de red no garantiza que el servidor no haya guardado. Mientras se guarda, se bloquean nuevos arrastres y se muestra «Guardando cambios…».
+- **Orden en base de datos:** `tasks.position`, con posiciones contiguas `0..n-1` por `(proyecto, estado)`. Todas las escrituras que afectan al orden (crear, cambiar estado, mover, borrar) pasan por `TaskBoard`, que renumera dentro de una transacción con `lockForUpdate`.
+- **Comentarios de aprobación y devolución:** no entran en esta fase; pasan a la fase de Equipos, cuando existan tareas de miembros.
 
 ### Registro e inicio de sesión
 
