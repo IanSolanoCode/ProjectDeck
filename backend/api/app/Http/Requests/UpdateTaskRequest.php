@@ -4,9 +4,11 @@ namespace App\Http\Requests;
 
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Models\Project;
 use App\Models\Task;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateTaskRequest extends FormRequest
 {
@@ -30,8 +32,7 @@ class UpdateTaskRequest extends FormRequest
     }
 
     /**
-     * Reglas con "sometimes" para permitir PATCH parciales (por ejemplo,
-     * cambiar solo el estado desde el selector de la tarea).
+     * Reglas con "sometimes" para permitir PATCH parciales.
      *
      * @return array<string, array<int, mixed>>
      */
@@ -43,6 +44,41 @@ class UpdateTaskRequest extends FormRequest
             'priority' => ['sometimes', 'required', Rule::in(TaskPriority::values())],
             'due_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'status' => ['sometimes', 'required', Rule::in(TaskStatus::values())],
+            // El dueño puede reasignar a sí mismo o a un miembro actual; no se admite null manual.
+            'assignee_id' => ['sometimes', 'required', 'integer'],
+            // Comentario de devolución a En proceso (obligatorio solo si la transición es una devolución).
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                if ($validator->errors()->isNotEmpty()) {
+                    return;
+                }
+
+                $project = $this->route('project');
+                $assigneeId = $this->input('assignee_id');
+
+                if (! $project instanceof Project || ! $this->has('assignee_id') || $assigneeId === null) {
+                    return;
+                }
+
+                $allowed = (int) $assigneeId === $project->owner_id
+                    || $project->members()->whereKey((int) $assigneeId)->exists();
+
+                if (! $allowed) {
+                    $validator->errors()->add(
+                        'assignee_id',
+                        'El responsable debe ser el dueño o un miembro del proyecto.',
+                    );
+                }
+            },
         ];
     }
 
@@ -62,6 +98,10 @@ class UpdateTaskRequest extends FormRequest
             'due_date.date_format' => 'La fecha límite debe tener el formato AAAA-MM-DD.',
             'status.required' => 'El estado es obligatorio.',
             'status.in' => 'El estado debe ser por hacer, en proceso, en revisión o aprobada.',
+            'assignee_id.required' => 'El responsable es obligatorio.',
+            'assignee_id.integer' => 'El responsable seleccionado no es válido.',
+            'comment.string' => 'El comentario debe ser texto.',
+            'comment.max' => 'El comentario no puede tener más de :max caracteres.',
         ];
     }
 }

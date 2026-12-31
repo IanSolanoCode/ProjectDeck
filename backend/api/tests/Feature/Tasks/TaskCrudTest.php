@@ -99,8 +99,6 @@ class TaskCrudTest extends TestCase
                 'priority' => 'high',
                 'due_date' => '2026-12-30',
                 'status' => 'in_progress',
-                // Aunque el cliente lo envíe, el responsable debe ser el dueño.
-                'assignee_id' => $this->other->id,
             ],
         );
 
@@ -229,8 +227,6 @@ class TaskCrudTest extends TestCase
             'description' => null,
             'priority' => 'high',
             'due_date' => null,
-            // Intentar reasignar la tarea no debe tener efecto en esta fase.
-            'assignee_id' => $this->other->id,
         ])
             ->assertOk()
             ->assertJsonPath('data.title', 'Título actualizado')

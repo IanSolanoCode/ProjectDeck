@@ -33,20 +33,21 @@ class TaskController extends Controller
 
         $data = $request->validated();
 
-        $task = new Task(Arr::except($data, ['status']));
+        $task = new Task(Arr::except($data, ['status', 'assignee_id']));
 
-        // En esta fase el responsable siempre es el dueño; el cliente no lo elige.
         $task->project_id = $project->id;
-        $task->assignee_id = $project->owner_id;
+        // Sin assignee_id (o null) la tarea se asigna al dueño; si viene, ya se validó que sea dueño o miembro.
+        $task->assignee_id = $data['assignee_id'] ?? $project->owner_id;
         $task->priority = TaskPriority::from($data['priority'] ?? TaskPriority::Medium->value);
 
         $board->create(
             $task,
             TaskStatus::from($data['status'] ?? TaskStatus::Todo->value),
-            $project->owner_id,
+            $request->user(),
+            $project,
         );
 
-        $task->load('assignee');
+        $task->load(['assignee', 'comments.author']);
 
         return (new TaskResource($task))->response()->setStatusCode(201);
     }
@@ -55,7 +56,7 @@ class TaskController extends Controller
     {
         $this->authorize('view', $task);
 
-        $task->load('assignee');
+        $task->load(['assignee', 'comments.author']);
 
         return new TaskResource($task);
     }
@@ -66,24 +67,33 @@ class TaskController extends Controller
 
         $data = $request->validated();
 
-        // El responsable no se modifica en esta fase (no forma parte de validated()).
-        $task->fill(Arr::except($data, ['status']));
+        $task->fill(Arr::except($data, ['status', 'assignee_id', 'comment']));
+
+        if (array_key_exists('assignee_id', $data)) {
+            $task->assignee_id = (int) $data['assignee_id'];
+        }
 
         if (array_key_exists('status', $data)) {
-            // Cambia de estado y, si cambia de carril, se coloca al final del destino.
-            $board->updateStatus($task, TaskStatus::from($data['status']), $project->owner_id);
+            $board->updateStatus(
+                $task,
+                TaskStatus::from($data['status']),
+                $request->user(),
+                $project,
+                $data['comment'] ?? null,
+            );
         } else {
             $task->save();
         }
 
-        $task->load('assignee');
+        $task->load(['assignee', 'comments.author']);
 
         return new TaskResource($task);
     }
 
     /**
-     * Arrastrar y soltar: mueve la tarea a un carril y a un índice concretos.
-     * Devuelve el tablero completo ya normalizado (orden y estado reales).
+     * Arrastrar y soltar (o selector): mueve la tarea a un carril y, si se indica,
+     * a un índice concretos. Sin "position" se añade al final del carril final.
+     * Devuelve el tablero completo ya normalizado (orden, estado y comentarios reales).
      */
     public function move(MoveTaskRequest $request, Project $project, Task $task, TaskBoard $board): AnonymousResourceCollection
     {
@@ -94,8 +104,10 @@ class TaskController extends Controller
         $board->move(
             $task,
             TaskStatus::from($data['status']),
-            (int) $data['position'],
-            $project->owner_id,
+            array_key_exists('position', $data) && $data['position'] !== null ? (int) $data['position'] : null,
+            $request->user(),
+            $project,
+            $data['comment'] ?? null,
         );
 
         return TaskResource::collection($this->boardTasks($project));
@@ -117,7 +129,7 @@ class TaskController extends Controller
     private function boardTasks(Project $project): Collection
     {
         return $project->tasks()
-            ->with('assignee')
+            ->with(['assignee', 'comments.author'])
             ->orderByRaw("CASE status
                 WHEN 'todo' THEN 0
                 WHEN 'in_progress' THEN 1

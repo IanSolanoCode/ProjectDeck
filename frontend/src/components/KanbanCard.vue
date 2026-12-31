@@ -8,11 +8,21 @@ const props = defineProps({
   error: { type: String, default: '' },
   canMove: { type: Boolean, default: true },
   canManage: { type: Boolean, default: true },
+  canReview: { type: Boolean, default: false },
+  statusOptions: { type: Array, default: () => TASK_STATUSES },
+  busy: { type: Boolean, default: false },
 })
 
-const emit = defineEmits(['edit', 'delete', 'status-change'])
+const emit = defineEmits(['edit', 'delete', 'status-change', 'approve', 'return'])
 
 const toneClass = computed(() => `tone-${props.task.status.replace(/_/g, '-')}`)
+
+// El servidor devuelve los comentarios del más antiguo al más reciente; mostramos el último.
+const latestComment = computed(() => {
+  const comments = props.task.comments ?? []
+
+  return comments.length > 0 ? comments[comments.length - 1] : null
+})
 
 function onStatusChange(event) {
   const nextStatus = event.target.value
@@ -74,7 +84,7 @@ function onStatusChange(event) {
         :aria-label="`Estado de ${task.title}`"
         @change="onStatusChange"
       >
-        <option v-for="status in TASK_STATUSES" :key="status.value" :value="status.value">
+        <option v-for="status in statusOptions" :key="status.value" :value="status.value">
           {{ status.label }}
         </option>
       </select>
@@ -85,6 +95,33 @@ function onStatusChange(event) {
     <span v-else class="kanban-card__status-static">{{ statusLabel(task.status) }}</span>
 
     <p v-if="error" class="kanban-card__error" role="alert">{{ error }}</p>
+
+    <div v-if="canReview" class="kanban-card__review">
+      <button
+        type="button"
+        class="button button--primary button--sm"
+        :disabled="busy || updating"
+        @click="emit('approve')"
+      >
+        Aprobar
+      </button>
+      <button
+        type="button"
+        class="button button--ghost button--sm"
+        :disabled="busy || updating"
+        @click="emit('return')"
+      >
+        Devolver…
+      </button>
+    </div>
+
+    <div v-if="latestComment" class="kanban-card__comment">
+      <p class="kanban-card__comment-label">Comentario de devolución</p>
+      <p class="kanban-card__comment-body">{{ latestComment.body }}</p>
+      <p v-if="latestComment.author" class="kanban-card__comment-author">
+        {{ latestComment.author.name }}
+      </p>
+    </div>
 
     <div v-if="canManage" class="kanban-card__actions">
       <button type="button" class="button button--ghost button--sm" @click="emit('edit')">
@@ -305,6 +342,50 @@ function onStatusChange(event) {
   font-size: 0.76rem;
   line-height: 1.4;
   color: var(--danger);
+}
+
+.kanban-card__review {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kanban-card__review .button {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 0.76rem;
+}
+
+.kanban-card__comment {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-left: 3px solid #9a6200;
+  border-radius: 0 8px 8px 0;
+  background: var(--warn-soft);
+}
+
+.kanban-card__comment-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: #7a4e00;
+}
+
+.kanban-card__comment-body {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--ink);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.kanban-card__comment-author {
+  font-size: 0.7rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .kanban-card__actions {

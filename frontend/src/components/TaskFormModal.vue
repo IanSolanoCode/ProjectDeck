@@ -8,6 +8,8 @@ import { useTasksStore } from '../stores/tasks'
 
 const props = defineProps({
   projectId: { type: [Number, String], required: true },
+  /** Proyecto cargado con role, owner y members (ver ProjectResource). */
+  project: { type: Object, required: true },
   task: { type: Object, default: null },
 })
 
@@ -17,47 +19,97 @@ const auth = useAuthStore()
 const tasks = useTasksStore()
 const isEditing = Boolean(props.task)
 
+const initialAssigneeId = props.task
+  ? props.task.assignee
+    ? String(props.task.assignee.id)
+    : ''
+  : String(auth.user?.id ?? '')
+
 const form = reactive({
   title: props.task?.title ?? '',
   description: props.task?.description ?? '',
   priority: props.task?.priority ?? 'medium',
   due_date: props.task?.due_date ?? '',
   status: props.task?.status ?? 'todo',
+  assignee_id: initialAssigneeId,
+  comment: '',
 })
 
 onMounted(() => tasks.clearErrors())
 
-// En esta fase el responsable siempre es el dueño; una tarea puede llegar "Sin responsable" desde la API.
-const assigneeLabel = computed(() => {
-  if (!props.task) {
-    return `${auth.user?.name ?? 'Tú'} (tú)`
+// Dueño y miembros actuales del proyecto: solo id y nombre, nunca el correo.
+const assigneeOptions = computed(() => {
+  const options = []
+
+  // Una tarea existente puede llegar "Sin responsable" desde la API.
+  if (isEditing && !props.task?.assignee) {
+    options.push({ value: '', label: 'Sin responsable — elige uno' })
   }
 
-  return props.task.assignee?.name ?? 'Sin responsable'
-})
-
-// Las tareas del dueño pasan directo a Aprobada; las que no tienen responsable conservan "En revisión".
-const inReviewGoesToApproved = computed(() => {
-  if (!props.task) {
-    return true
+  if (auth.user) {
+    options.push({ value: String(auth.user.id), label: `${auth.user.name} (tú)` })
   }
 
-  return props.task.assignee?.id === auth.user?.id
+  const members = (props.project?.members ?? [])
+    .filter((member) => member.id !== auth.user?.id)
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+
+  members.forEach((member) => {
+    options.push({ value: String(member.id), label: member.name })
+  })
+
+  return options
 })
 
-const statusHint = computed(() =>
-  inReviewGoesToApproved.value
-    ? 'Las tareas del dueño pasan directo a Aprobada: si eliges «En revisión», se guardará como «Aprobada».'
-    : 'Esta tarea no tiene responsable: si eliges «En revisión», se guardará tal cual.',
+const selectedAssigneeId = computed(() => String(form.assignee_id ?? ''))
+
+const selectedAssigneeIsOwner = computed(
+  () =>
+    selectedAssigneeId.value !== '' &&
+    selectedAssigneeId.value === String(auth.user?.id ?? ''),
+)
+
+const selectedAssigneeIsMember = computed(
+  () => selectedAssigneeId.value !== '' && !selectedAssigneeIsOwner.value,
+)
+
+// Las tareas del dueño pasan directo a Aprobada; las de un miembro quedan en revisión.
+const statusHint = computed(() => {
+  if (selectedAssigneeId.value === '') {
+    return 'Esta tarea no tiene responsable: si eliges «En revisión», se guardará tal cual.'
+  }
+
+  if (selectedAssigneeIsMember.value) {
+    return 'Las tareas de un miembro pasan a «En revisión» para que el dueño las apruebe o las devuelva.'
+  }
+
+  return 'Las tareas del dueño pasan directo a Aprobada: si eliges «En revisión», se guardará como «Aprobada».'
+})
+
+// Devolver a En proceso una tarea en revisión que sigue asignada a un miembro exige comentario.
+const needsReturnComment = computed(
+  () =>
+    isEditing &&
+    props.task?.status === 'in_review' &&
+    form.status === 'in_progress' &&
+    selectedAssigneeIsMember.value,
 )
 
 async function handleSubmit() {
+  const assignee = selectedAssigneeId.value
+
   const payload = {
     title: form.title,
     description: form.description.trim() === '' ? null : form.description,
     priority: form.priority,
     due_date: form.due_date === '' ? null : form.due_date,
     status: form.status,
+    assignee_id: assignee === '' ? null : Number(assignee),
+  }
+
+  if (needsReturnComment.value) {
+    payload.comment = form.comment
   }
 
   const saved = props.task
@@ -75,8 +127,8 @@ async function handleSubmit() {
     :title="isEditing ? 'Editar tarea' : 'Nueva tarea'"
     :description="
       isEditing
-        ? 'Actualiza los detalles o el estado de la tarea.'
-        : 'Describe qué hay que hacer y elige su prioridad y estado.'
+        ? 'Actualiza los detalles, el responsable o el estado de la tarea.'
+        : 'Describe qué hay que hacer, elige su responsable, prioridad y estado.'
     "
     @close="emit('close')"
   >
@@ -123,15 +175,14 @@ async function handleSubmit() {
         />
       </div>
 
-      <div class="static-field">
-        <span class="static-field__label">Responsable</span>
-        <p class="static-field__value" :class="{ 'static-field__value--empty': isEditing && !task.assignee }">
-          {{ assigneeLabel }}
-        </p>
-        <p v-if="!isEditing" class="static-field__hint">
-          Por ahora las tareas se asignan al dueño del proyecto.
-        </p>
-      </div>
+      <FormField
+        id="task-assignee"
+        v-model="form.assignee_id"
+        as="select"
+        label="Responsable"
+        :options="assigneeOptions"
+        :error="tasks.fieldErrors.assignee_id?.[0] ?? ''"
+      />
 
       <FormField
         id="task-status"
@@ -141,6 +192,19 @@ async function handleSubmit() {
         :options="TASK_STATUSES"
         :hint="statusHint"
         :error="tasks.fieldErrors.status?.[0] ?? ''"
+      />
+
+      <FormField
+        v-if="needsReturnComment"
+        id="task-return-comment"
+        v-model="form.comment"
+        as="textarea"
+        label="Comentario de devolución"
+        :rows="3"
+        :maxlength="1000"
+        hint="Obligatorio para devolver la tarea a En proceso. Lo verá la persona responsable."
+        :error="tasks.fieldErrors.comment?.[0] ?? ''"
+        required
       />
     </form>
 
@@ -170,40 +234,6 @@ async function handleSubmit() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
-}
-
-.static-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.static-field__label {
-  font-size: 0.86rem;
-  font-weight: 600;
-  color: var(--ink-soft);
-}
-
-.static-field__value {
-  padding: 10px 13px;
-  border: 1px solid #d5e0ec;
-  border-radius: 10px;
-  background: #f4f7fb;
-  color: var(--ink-soft);
-  font-size: 0.92rem;
-  font-weight: 550;
-}
-
-.static-field__value--empty {
-  color: var(--muted);
-  font-style: italic;
-  font-weight: 500;
-}
-
-.static-field__hint {
-  font-size: 0.8rem;
-  line-height: 1.4;
-  color: var(--muted);
 }
 
 @media (max-width: 520px) {

@@ -3,27 +3,29 @@
 namespace App\Services;
 
 use App\Enums\TaskStatus;
+use App\Models\Project;
 use App\Models\Task;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Mantiene el orden del tablero: posiciones contiguas 0..n-1 dentro de cada
- * (proyecto, estado). Todas las escrituras que afectan al orden pasan por aquí.
+ * (proyecto, estado). Todas las escrituras que afectan al orden pasan por aquí,
+ * y la validación de la transición la decide TaskWorkflow.
  */
 class TaskBoard
 {
     public function __construct(private readonly TaskWorkflow $workflow) {}
 
     /**
-     * Coloca una tarea recién creada al final del carril que le corresponda
-     * (aplicando antes la regla de estados).
+     * Coloca una tarea recién creada al final del carril que le corresponda.
      */
-    public function create(Task $task, TaskStatus $requested, int $ownerId): Task
+    public function create(Task $task, TaskStatus $requested, User $actor, Project $project): Task
     {
-        return DB::transaction(function () use ($task, $requested, $ownerId) {
+        return DB::transaction(function () use ($task, $requested, $actor, $project) {
             $this->lockBoard($task->project_id);
 
-            $this->workflow->apply($task, $requested, $ownerId);
+            $this->workflow->apply($task, $requested, $actor, $project->owner_id);
 
             $task->position = $this->nextPosition($task->project_id, $task->status);
             $task->save();
@@ -36,49 +38,61 @@ class TaskBoard
      * Cambia el estado de una tarea desde el selector o el formulario de edición.
      * Si cambia de carril, se coloca al final del destino; si no, conserva su posición.
      */
-    public function updateStatus(Task $task, TaskStatus $requested, int $ownerId): Task
-    {
-        return DB::transaction(function () use ($task, $requested, $ownerId) {
+    public function updateStatus(
+        Task $task,
+        TaskStatus $requested,
+        User $actor,
+        Project $project,
+        ?string $comment = null,
+    ): Task {
+        return DB::transaction(function () use ($task, $requested, $actor, $project, $comment) {
             $this->lockBoard($task->project_id);
 
             $previousStatus = $task->status;
-            $finalStatus = $this->workflow->resolveStatus($requested, $task->assignee_id, $ownerId);
-
-            $this->workflow->apply($task, $requested, $ownerId);
+            $returnComment = $this->workflow->apply($task, $requested, $actor, $project->owner_id, $comment);
+            $finalStatus = $task->status;
 
             if ($finalStatus === $previousStatus) {
                 $task->save();
+            } else {
+                $task->position = $this->nextPosition($task->project_id, $finalStatus);
+                $task->save();
 
-                return $task;
+                $this->renumber($task->project_id, $previousStatus);
             }
 
-            $task->position = $this->nextPosition($task->project_id, $finalStatus);
-            $task->save();
-
-            $this->renumber($task->project_id, $previousStatus);
+            $this->storeReturnComment($task, $actor, $returnComment);
 
             return $task->refresh();
         });
     }
 
     /**
-     * Mueve una tarea a un carril y a un índice concretos (arrastrar y soltar).
-     * El estado final lo decide TaskWorkflow; la posición se ajusta al tamaño del carril.
+     * Mueve una tarea a un carril y, opcionalmente, a un índice concretos.
+     * Sin posición (null), se añade al final del carril final.
      */
-    public function move(Task $task, TaskStatus $requested, int $position, int $ownerId): Task
-    {
-        return DB::transaction(function () use ($task, $requested, $position, $ownerId) {
+    public function move(
+        Task $task,
+        TaskStatus $requested,
+        ?int $position,
+        User $actor,
+        Project $project,
+        ?string $comment = null,
+    ): Task {
+        return DB::transaction(function () use ($task, $requested, $position, $actor, $project, $comment) {
             $this->lockBoard($task->project_id);
 
             $previousStatus = $task->status;
-            $finalStatus = $this->workflow->resolveStatus($requested, $task->assignee_id, $ownerId);
-
-            $this->workflow->apply($task, $requested, $ownerId);
+            $returnComment = $this->workflow->apply($task, $requested, $actor, $project->owner_id, $comment);
+            $finalStatus = $task->status;
 
             // Tareas que ya están en el carril destino (sin contar la tarea movida).
             $orderedIds = $this->orderedIds($task->project_id, $finalStatus, $task->id);
 
-            $index = max(0, min($position, count($orderedIds)));
+            $index = $position === null
+                ? count($orderedIds)
+                : max(0, min($position, count($orderedIds)));
+
             array_splice($orderedIds, $index, 0, [$task->id]);
 
             // Guardamos primero estado y posición de la tarea para que la renumeración la incluya.
@@ -90,6 +104,8 @@ class TaskBoard
             if ($previousStatus !== $finalStatus) {
                 $this->renumber($task->project_id, $previousStatus);
             }
+
+            $this->storeReturnComment($task, $actor, $returnComment);
 
             return $task->refresh();
         });
@@ -110,6 +126,21 @@ class TaskBoard
 
             $this->renumber($projectId, $status);
         });
+    }
+
+    /**
+     * Guarda el comentario de una devolución a En proceso (si la transición lo era).
+     */
+    private function storeReturnComment(Task $task, User $actor, ?string $comment): void
+    {
+        if ($comment === null) {
+            return;
+        }
+
+        $task->comments()->create([
+            'user_id' => $actor->id,
+            'body' => $comment,
+        ]);
     }
 
     /**

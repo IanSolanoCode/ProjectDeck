@@ -8,6 +8,7 @@ use App\Models\Project;
 use App\Models\Task;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreTaskRequest extends FormRequest
 {
@@ -41,6 +42,39 @@ class StoreTaskRequest extends FormRequest
             'priority' => ['sometimes', 'required', Rule::in(TaskPriority::values())],
             'due_date' => ['nullable', 'date_format:Y-m-d'],
             'status' => ['sometimes', 'required', Rule::in(TaskStatus::values())],
+            // Si se omite o es null, la tarea se asigna al dueño. Si viene, debe ser el dueño o un miembro actual.
+            'assignee_id' => ['sometimes', 'nullable', 'integer'],
+        ];
+    }
+
+    /**
+     * @return array<int, callable>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                if ($validator->errors()->isNotEmpty()) {
+                    return;
+                }
+
+                $project = $this->route('project');
+                $assigneeId = $this->input('assignee_id');
+
+                if (! $project instanceof Project || $assigneeId === null) {
+                    return;
+                }
+
+                $allowed = (int) $assigneeId === $project->owner_id
+                    || $project->members()->whereKey((int) $assigneeId)->exists();
+
+                if (! $allowed) {
+                    $validator->errors()->add(
+                        'assignee_id',
+                        'El responsable debe ser el dueño o un miembro del proyecto.',
+                    );
+                }
+            },
         ];
     }
 
@@ -60,6 +94,7 @@ class StoreTaskRequest extends FormRequest
             'due_date.date_format' => 'La fecha límite debe tener el formato AAAA-MM-DD.',
             'status.required' => 'El estado es obligatorio.',
             'status.in' => 'El estado debe ser por hacer, en proceso, en revisión o aprobada.',
+            'assignee_id.integer' => 'El responsable seleccionado no es válido.',
         ];
     }
 }

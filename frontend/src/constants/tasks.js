@@ -5,6 +5,9 @@ export const TASK_STATUSES = [
   { value: 'approved', label: 'Aprobada' },
 ]
 
+// Estados que un miembro puede elegir para sus propias tareas (nunca «Aprobada»).
+export const MEMBER_TASK_STATUSES = TASK_STATUSES.filter((status) => status.value !== 'approved')
+
 export const TASK_PRIORITIES = [
   { value: 'low', label: 'Baja' },
   { value: 'medium', label: 'Media' },

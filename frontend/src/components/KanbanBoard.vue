@@ -1,24 +1,68 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import KanbanLane from './KanbanLane.vue'
+import ReturnTaskDialog from './ReturnTaskDialog.vue'
+import { MEMBER_TASK_STATUSES, TASK_STATUSES } from '../constants/tasks'
+import { useAuthStore } from '../stores/auth'
 import { useTasksStore } from '../stores/tasks'
 
 const props = defineProps({
   projectId: { type: [Number, String], required: true },
-  /** owner | member */
-  role: { type: String, default: 'owner' },
+  /** Proyecto cargado con role, owner y members (ver ProjectResource). */
+  project: { type: Object, required: true },
 })
 
 const emit = defineEmits(['edit', 'delete'])
 
+const auth = useAuthStore()
 const tasks = useTasksStore()
 
-const isOwner = computed(() => props.role === 'owner')
+const isOwner = computed(() => props.project.role === 'owner')
+const ownerId = computed(() => props.project.owner?.id ?? null)
+const currentUserId = computed(() => auth.user?.id ?? null)
 
-// En esta parte (A) solo el dueño puede mover y gestionar tareas.
-// La Parte B habilitará al miembro mover sus propias tareas.
-function canMoveTask() {
-  return isOwner.value
+const statusOptions = computed(() => (isOwner.value ? TASK_STATUSES : MEMBER_TASK_STATUSES))
+
+// Datos del diálogo de devolución: { task, status, position, snapshot, attempted }.
+const returnDialog = ref(null)
+
+function isMemberTask(task) {
+  return Boolean(task?.assignee) && task.assignee.id !== ownerId.value
+}
+
+/**
+ * El dueño mueve cualquier tarea. Un miembro solo mueve las suyas y nunca una aprobada.
+ */
+function canMoveTask(task) {
+  if (isOwner.value) {
+    return true
+  }
+
+  return task.assignee?.id === currentUserId.value && task.status !== 'approved'
+}
+
+/**
+ * El dueño puede aprobar o devolver una tarea de un miembro que está en revisión.
+ */
+function canReviewTask(task) {
+  return (
+    isOwner.value &&
+    task.status === 'in_review' &&
+    Boolean(task.assignee) &&
+    task.assignee.id !== ownerId.value
+  )
+}
+
+/**
+ * Devolver a En proceso una tarea de un miembro desde En revisión exige comentario.
+ */
+function needsReturnComment(task, targetStatus) {
+  return (
+    isOwner.value &&
+    isMemberTask(task) &&
+    task.status === 'in_review' &&
+    targetStatus === 'in_progress'
+  )
 }
 
 const STATUSES = ['todo', 'in_progress', 'in_review', 'approved']
@@ -34,16 +78,31 @@ const columns = reactive({
 const isDragging = ref(false)
 let dragStartState = null
 
+const actionsBusy = computed(
+  () =>
+    Boolean(tasks.movingTaskId) ||
+    Boolean(tasks.updatingStatusId) ||
+    tasks.saving ||
+    tasks.deleting ||
+    tasks.loading,
+)
+
 const dragDisabled = computed(
   () =>
-    !isOwner.value ||
     Boolean(tasks.movingTaskId) ||
+    Boolean(returnDialog.value) ||
     tasks.saving ||
     tasks.deleting ||
     tasks.loading,
 )
 
 const doneCount = computed(() => columns.in_review.length + columns.approved.length)
+
+const reviewHint = computed(() =>
+  isOwner.value
+    ? 'Las tareas propias pasan directo a Aprobada.'
+    : 'Cuando termines, mueve tu tarea aquí para que el dueño la revise.',
+)
 
 function syncColumnsFromStore() {
   STATUSES.forEach((status) => {
@@ -81,6 +140,12 @@ function onDragStart(event) {
     return
   }
 
+  const task = tasks.tasks.find((item) => item.id === taskId)
+
+  if (!task || !canMoveTask(task)) {
+    return
+  }
+
   const origin = findLocation(taskId)
   const snapshot = {}
 
@@ -100,6 +165,8 @@ async function onDragEnd() {
   dragStartState = null
 
   if (!state) {
+    syncColumnsFromStore()
+
     return
   }
 
@@ -117,6 +184,23 @@ async function onDragEnd() {
     state.origin.index === target.index
 
   if (unchanged) {
+    return
+  }
+
+  const task = tasks.tasks.find((item) => item.id === state.taskId)
+
+  // Devolver una tarea de un miembro desde En revisión pide comentario antes de guardar.
+  if (task && needsReturnComment(task, target.status)) {
+    tasks.clearBoardError()
+    tasks.clearStatusError()
+    returnDialog.value = {
+      task,
+      status: target.status,
+      position: target.index,
+      snapshot: state.snapshot,
+      attempted: false,
+    }
+
     return
   }
 
@@ -141,7 +225,103 @@ async function onDragEnd() {
 }
 
 function onStatusChange(task, status) {
+  if (!canMoveTask(task)) {
+    return
+  }
+
+  if (needsReturnComment(task, status)) {
+    tasks.clearBoardError()
+    tasks.clearStatusError()
+    returnDialog.value = {
+      task,
+      status,
+      position: null,
+      snapshot: null,
+      attempted: false,
+    }
+
+    return
+  }
+
   tasks.updateTaskStatus(props.projectId, task.id, status)
+}
+
+async function approveTask(task) {
+  if (!canReviewTask(task)) {
+    return
+  }
+
+  tasks.clearBoardError()
+  tasks.clearStatusError()
+  await tasks.moveTask(props.projectId, task.id, { status: 'approved' })
+}
+
+function openReturnDialog(task) {
+  if (!canReviewTask(task)) {
+    return
+  }
+
+  tasks.clearBoardError()
+  tasks.clearStatusError()
+  returnDialog.value = {
+    task,
+    status: 'in_progress',
+    position: null,
+    snapshot: null,
+    attempted: false,
+  }
+}
+
+async function confirmReturn(comment) {
+  const dialog = returnDialog.value
+
+  if (!dialog) {
+    return
+  }
+
+  dialog.attempted = true
+  tasks.clearBoardError()
+
+  const payload = { status: dialog.status, comment }
+
+  if (dialog.position !== null && dialog.position !== undefined) {
+    payload.position = dialog.position
+  }
+
+  const ok = await tasks.moveTask(props.projectId, dialog.task.id, payload)
+
+  if (ok) {
+    returnDialog.value = null
+
+    return
+  }
+
+  // Si falla: la tarjeta vuelve a su sitio y después se recarga el estado real guardado.
+  if (dialog.snapshot) {
+    restoreSnapshot(dialog.snapshot)
+  }
+
+  await tasks.refreshTasks(props.projectId)
+  // El diálogo sigue abierto con el error visible para reintentar o cancelar.
+}
+
+function cancelReturn() {
+  if (tasks.movingTaskId) {
+    return
+  }
+
+  const dialog = returnDialog.value
+  returnDialog.value = null
+  tasks.clearBoardError()
+
+  if (dialog?.snapshot) {
+    restoreSnapshot(dialog.snapshot)
+  }
+
+  // Si ya se intentó guardar, el store es la verdad tras la recarga.
+  if (dialog?.attempted) {
+    syncColumnsFromStore()
+  }
 }
 </script>
 
@@ -157,7 +337,9 @@ function onStatusChange(task, status) {
         o reordenar. También puedes cambiar el estado con el selector.
       </p>
       <p v-else class="kanban__help">
-        Puedes ver el tablero completo. Solo el dueño puede mover y gestionar las tareas.
+        Arrastra tus tareas desde el asa <span class="kanban__grip" aria-hidden="true">⠿</span>
+        para moverlas o reordenarlas. También puedes cambiar su estado con el selector; solo el
+        dueño puede aprobarlas.
       </p>
     </div>
 
@@ -178,11 +360,16 @@ function onStatusChange(task, status) {
           :status-error="tasks.statusError"
           :can-move="canMoveTask"
           :can-manage="isOwner"
+          :can-review="canReviewTask"
+          :status-options="statusOptions"
+          :busy="actionsBusy"
           @start="onDragStart"
           @end="onDragEnd"
           @edit="emit('edit', $event)"
           @delete="emit('delete', $event)"
           @status-change="onStatusChange"
+          @approve="approveTask"
+          @return="openReturnDialog"
         />
       </section>
 
@@ -198,11 +385,16 @@ function onStatusChange(task, status) {
           :status-error="tasks.statusError"
           :can-move="canMoveTask"
           :can-manage="isOwner"
+          :can-review="canReviewTask"
+          :status-options="statusOptions"
+          :busy="actionsBusy"
           @start="onDragStart"
           @end="onDragEnd"
           @edit="emit('edit', $event)"
           @delete="emit('delete', $event)"
           @status-change="onStatusChange"
+          @approve="approveTask"
+          @return="openReturnDialog"
         />
       </section>
 
@@ -222,18 +414,23 @@ function onStatusChange(task, status) {
             title="En revisión"
             heading-tag="h4"
             heading-id="lane-review"
-            hint="Las tareas propias pasan directo a Aprobada."
+            :hint="reviewHint"
             :disabled="dragDisabled"
             :updating-task-id="tasks.updatingStatusId"
             :status-error-task-id="tasks.statusErrorTaskId"
             :status-error="tasks.statusError"
             :can-move="canMoveTask"
             :can-manage="isOwner"
+            :can-review="canReviewTask"
+            :status-options="statusOptions"
+            :busy="actionsBusy"
             @start="onDragStart"
             @end="onDragEnd"
             @edit="emit('edit', $event)"
             @delete="emit('delete', $event)"
             @status-change="onStatusChange"
+            @approve="approveTask"
+            @return="openReturnDialog"
           />
 
           <KanbanLane
@@ -248,15 +445,29 @@ function onStatusChange(task, status) {
             :status-error="tasks.statusError"
             :can-move="canMoveTask"
             :can-manage="isOwner"
+            :can-review="canReviewTask"
+            :status-options="statusOptions"
+            :busy="actionsBusy"
             @start="onDragStart"
             @end="onDragEnd"
             @edit="emit('edit', $event)"
             @delete="emit('delete', $event)"
             @status-change="onStatusChange"
+            @approve="approveTask"
+            @return="openReturnDialog"
           />
         </div>
       </section>
     </div>
+
+    <ReturnTaskDialog
+      v-if="returnDialog"
+      :task-title="returnDialog.task.title"
+      :busy="Boolean(tasks.movingTaskId)"
+      :error="tasks.boardError"
+      @confirm="confirmReturn"
+      @cancel="cancelReturn"
+    />
   </div>
 </template>
 

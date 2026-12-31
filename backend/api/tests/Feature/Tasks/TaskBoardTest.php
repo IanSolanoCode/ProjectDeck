@@ -313,11 +313,12 @@ class TaskBoardTest extends TestCase
 
         $this->actingAs($this->owner, 'web');
 
+        // La posición es opcional: sin ella, la tarea se añade al final del carril.
         $this->patchJson($this->moveUrl($task), [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['status', 'position'])
-            ->assertJsonPath('errors.status.0', 'El estado es obligatorio.')
-            ->assertJsonPath('errors.position.0', 'La posición es obligatoria.');
+            ->assertJsonValidationErrors(['status'])
+            ->assertJsonMissingValidationErrors(['position'])
+            ->assertJsonPath('errors.status.0', 'El estado es obligatorio.');
 
         $this->patchJson($this->moveUrl($task), ['status' => 'done', 'position' => 0])
             ->assertUnprocessable()

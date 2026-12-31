@@ -32,11 +32,18 @@ class TaskPolicy
 
     /**
      * Mover en el tablero (cambiar de carril y/o reordenar).
-     * En esta fase solo el dueño; en Equipos se permitirá al miembro sobre sus tareas.
+     * Puede el dueño del proyecto o el miembro que tiene la tarea asignada.
+     * Las restricciones de estado (no aprobar, no mover aprobadas) las aplica TaskWorkflow.
      */
     public function move(User $user, Task $task): bool
     {
-        return $task->project->owner_id === $user->id;
+        $project = $task->project;
+
+        if ($project->owner_id === $user->id) {
+            return true;
+        }
+
+        return $project->isMember($user) && $task->assignee_id === $user->id;
     }
 
     public function delete(User $user, Task $task): bool

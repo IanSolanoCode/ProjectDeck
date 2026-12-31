@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import KanbanCard from './KanbanCard.vue'
+import { TASK_STATUSES } from '../constants/tasks'
 
 const props = defineProps({
   modelValue: { type: Array, required: true },
@@ -17,6 +18,10 @@ const props = defineProps({
   /** (task) => boolean: si esta tarjeta se puede mover en el tablero */
   canMove: { type: Function, required: true },
   canManage: { type: Boolean, default: true },
+  /** (task) => boolean: si el dueño puede aprobar o devolver esta tarjeta */
+  canReview: { type: Function, default: () => false },
+  statusOptions: { type: Array, default: () => TASK_STATUSES },
+  busy: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
@@ -26,6 +31,8 @@ const emit = defineEmits([
   'edit',
   'delete',
   'status-change',
+  'approve',
+  'return',
 ])
 
 const list = computed({
@@ -77,9 +84,14 @@ const tone = computed(() => props.status.replace(/_/g, '-'))
           :error="statusErrorTaskId === task.id ? statusError : ''"
           :can-move="canMove(task)"
           :can-manage="canManage"
+          :can-review="canReview(task)"
+          :status-options="statusOptions"
+          :busy="busy"
           @edit="emit('edit', task)"
           @delete="emit('delete', task)"
           @status-change="emit('status-change', task, $event)"
+          @approve="emit('approve', task)"
+          @return="emit('return', task)"
         />
       </VueDraggable>
 

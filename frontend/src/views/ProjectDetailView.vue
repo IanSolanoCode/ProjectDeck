@@ -268,7 +268,7 @@ async function confirmDeleteTask() {
 
           <KanbanBoard
             :project-id="projects.currentProject.id"
-            :role="projects.currentProject.role"
+            :project="projects.currentProject"
             @edit="openTaskEdit"
             @delete="askDeleteTask"
           />
@@ -284,6 +284,7 @@ async function confirmDeleteTask() {
       <TaskFormModal
         v-if="showTaskForm"
         :project-id="projects.currentProject.id"
+        :project="projects.currentProject"
         :task="editingTask"
         @close="closeTaskForm"
       />

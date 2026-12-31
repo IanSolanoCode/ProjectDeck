@@ -2,7 +2,7 @@
 
 Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) para proyectos personales o de equipos pequeños.
 
-**Estado actual:** estructura base, autenticación, gestión de proyectos y tareas, tablero Kanban con arrastrar y soltar y **compañeros y miembros de proyecto (Parte A de Equipos)**. El dueño gestiona sus proyectos y miembros; los miembros ya pueden ver los proyectos donde participan y su tablero en solo lectura. Queda pendiente la **Parte B de Equipos** (asignar tareas a miembros, que los miembros muevan sus propias tareas, aprobación/devolución con comentarios) y Google. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
+**Estado actual:** estructura base, autenticación, gestión de proyectos y tareas, tablero Kanban con arrastrar y soltar y **equipos completos**: compañeros, miembros de proyecto, asignación de responsables, permisos de miembro y aprobación/devolución con comentarios. El dueño gestiona sus proyectos, miembros y tareas; los miembros ven los proyectos donde participan, mueven solo sus propias tareas (nunca a Aprobada) y reciben los comentarios cuando el dueño devuelve una tarea. Queda pendiente la fase de Google y despliegue. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
 
 ## Stack
 
@@ -28,8 +28,8 @@ ProjectDeck/
 │   ├── app/Http/Requests/       Auth/, Store/Update Project y Task, MoveTaskRequest,
 │   │                            StoreCompanionRequest, StoreProjectMemberRequest
 │   ├── app/Http/Resources/      UserResource, CompanionResource (solo id y nombre),
-│   │                            ProjectResource, TaskResource
-│   ├── app/Models/              User, Project, Task
+│   │                            ProjectResource, TaskResource, TaskCommentResource (autor id y nombre)
+│   ├── app/Models/              User, Project, Task, TaskComment
 │   ├── app/Policies/            ProjectPolicy, TaskPolicy
 │   ├── app/Services/            FriendCodeGenerator, TaskWorkflow, TaskBoard, TeamService
 │   ├── app/Providers/AppServiceProvider.php   Limitadores de registro y compañeros
@@ -38,14 +38,14 @@ ProjectDeck/
 │   ├── config/sanctum.php
 │   ├── lang/es/                 Mensajes de validación y autenticación
 │   ├── routes/api.php           health, auth, companions, friend-code, projects, members, tasks y /move
-│   ├── database/migrations/     users, companions, projects, project_user, tasks (con position), cache, jobs, tokens
-│   └── tests/Feature/           Auth/, Projects/, Tasks/, Teams/ (Companion, FriendCode, ProjectMember, TeamAuthorization)
+│   ├── database/migrations/     users, companions, projects, project_user, tasks (con position), task_comments, cache, jobs, tokens
+│   └── tests/Feature/           Auth/, Projects/, Tasks/ (incluye Assignment, MemberPermissions, Approval), Teams/
 └── frontend/                    SPA Vue (ver frontend/AGENTS.md)
     ├── src/
     │   ├── components/          AuthLayout, FormField, ModalDialog, ConfirmDialog, StatePanel,
     │   │                        ProjectCard, ProjectFormModal, ProjectMembers, TaskFormModal,
-    │   │                        KanbanBoard, KanbanLane, KanbanCard, ...
-    │   ├── constants/           tasks.js (estados, prioridades y etiquetas)
+    │   │                        KanbanBoard, KanbanLane, KanbanCard, ReturnTaskDialog, ...
+    │   ├── constants/           tasks.js (estados, estados disponibles para miembros, prioridades y etiquetas)
     │   ├── views/               HomeView, LoginView, RegisterView, ProfileView,
     │   │                        ProjectsView, ProjectDetailView
     │   ├── stores/              auth.js, companions.js, projects.js, tasks.js, health.js
@@ -123,7 +123,7 @@ npm run dev
 | `/login` | Solo invitados | Iniciar sesión; admite `?redirect=` interno y por defecto lleva a `/proyectos` |
 | `/perfil` | Requiere sesión | Cuenta, código de compañero (copiar y regenerar), agregar/quitar compañeros por código y cerrar sesión |
 | `/proyectos` | Requiere sesión | Proyectos propios y «Compartidos contigo»; crear, editar y eliminar solo los propios |
-| `/proyectos/:id` | Requiere sesión | Tablero Kanban y panel de miembros. El dueño gestiona miembros y tareas; el miembro ve el tablero en solo lectura en esta parte |
+| `/proyectos/:id` | Requiere sesión | Tablero Kanban y panel de miembros. El dueño gestiona miembros y tareas, aprueba o devuelve tareas de miembros con comentario; el miembro ve todo el tablero, mueve solo sus tareas y no puede crearlas, editarlas, borrarlas ni aprobarlas |
 
 Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. Si un invitado entra a una ruta protegida, el guard lo envía a `/login?redirect=...`. La sesión se mantiene al recargar: al arrancar, la app pregunta a `GET /api/user` quién es el usuario (una sola vez). Si la sesión caduca usando la app, el interceptor de `401` limpia el usuario y vuelve al login.
 
@@ -140,23 +140,23 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 | `POST /api/logout` | `auth:sanctum` | `204`; cierra la sesión y regenera el token CSRF |
 | `GET /api/user` | `auth:sanctum` | `200` con el usuario actual; `401` en español si no hay sesión |
 
-### Proyectos y tareas (solo el dueño)
+### Proyectos y tareas
 
 | Método y ruta | Acción | Respuesta |
 |---|---|---|
-| `GET /api/projects` | Proyectos propios, con `tasks_count` y `approved_tasks_count` | `200` |
-| `POST /api/projects` | Crear proyecto (`name`, `description`) | `201` |
-| `GET /api/projects/{project}` | Detalle de un proyecto propio | `200` |
-| `PUT/PATCH /api/projects/{project}` | Editar nombre y/o descripción | `200` |
-| `DELETE /api/projects/{project}` | Borrar el proyecto y sus tareas en cascada | `204` |
-| `GET /api/projects/{project}/tasks` | Tareas del proyecto agrupadas por carril y ordenadas por `position` | `200` |
-| `POST /api/projects/{project}/tasks` | Crear tarea; el responsable se asigna al dueño y se coloca al final de su carril | `201` |
-| `GET /api/projects/{project}/tasks/{task}` | Detalle de una tarea | `200` |
-| `PUT/PATCH /api/projects/{project}/tasks/{task}` | Editar campos y/o estado (PATCH parcial permitido). Si cambia el estado, se coloca al final del carril destino | `200` |
-| `PATCH /api/projects/{project}/tasks/{task}/move` | Arrastrar y soltar: cuerpo `{ "status": "...", "position": 0 }`; devuelve **todo el tablero normalizado** | `200` |
-| `DELETE /api/projects/{project}/tasks/{task}` | Borrar la tarea y renumerar su carril | `204` |
+| `GET /api/projects` | Proyectos propios y compartidos donde participo, con `role`, `owner`, `members_count`, `tasks_count` y `approved_tasks_count` | `200` |
+| `POST /api/projects` | Crear proyecto (`name`, `description`); solo el dueño | `201` |
+| `GET /api/projects/{project}` | Detalle de un proyecto propio o compartido (con `owner` y `members`) | `200` |
+| `PUT/PATCH /api/projects/{project}` | Editar nombre y/o descripción; solo el dueño | `200` |
+| `DELETE /api/projects/{project}` | Borrar el proyecto y sus tareas en cascada; solo el dueño | `204` |
+| `GET /api/projects/{project}/tasks` | Tareas del proyecto agrupadas por carril, ordenadas por `position`, con `comments` | `200` |
+| `POST /api/projects/{project}/tasks` | Crear tarea (solo dueño); `assignee_id` opcional (dueño o miembro actual; por defecto dueño); se coloca al final de su carril | `201` |
+| `GET /api/projects/{project}/tasks/{task}` | Detalle de una tarea (dueño o miembro) | `200` |
+| `PUT/PATCH /api/projects/{project}/tasks/{task}` | Editar campos, responsable y/o estado (solo dueño; PATCH parcial). Acepta `comment` para devolver; si cambia el estado, se coloca al final del carril destino | `200` |
+| `PATCH /api/projects/{project}/tasks/{task}/move` | Mover en el tablero: `{ "status": "...", "position"?: 0, "comment"?: "..." }`; `position` es opcional (sin ella, al final del carril). Devuelve **todo el tablero normalizado** | `200` |
+| `DELETE /api/projects/{project}/tasks/{task}` | Borrar la tarea y renumerar su carril; solo dueño | `204` |
 
-- **Permisos:** el dueño y los miembros del proyecto pueden ver el proyecto, sus miembros y todas sus tareas. En esta parte (A de Equipos) **solo el dueño** puede crear, editar, mover o borrar proyectos y tareas y gestionar miembros; el miembro tiene acceso de solo lectura (la Parte B le permitirá mover sus propias tareas). Un invitado recibe `401`; otro usuario recibe `403` («No tienes permiso para realizar esta acción.»); una tarea que no pertenece al proyecto de la URL recibe `404` («Recurso no encontrado.»).
+- **Permisos:** el dueño y los miembros del proyecto pueden ver el proyecto, sus miembros, todas sus tareas y sus comentarios. Solo el dueño crea, edita, borra o reasigna proyectos y tareas, gestiona miembros, aprueba tareas y las devuelve con comentario. Un miembro solo puede mover sus propias tareas mediante `/move` y nunca puede moverlas a `approved` ni mover una ya aprobada. Un invitado recibe `401`; otro usuario recibe `403` («No tienes permiso para realizar esta acción.»); una tarea que no pertenece al proyecto de la URL recibe `404` («Recurso no encontrado.»).
 - **Proyecto** (`name` obligatorio, máx. 255; `description` opcional, máx. 2000). Respuesta:
 
 ```json
@@ -167,13 +167,17 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
     "description": "Nueva web del estudio.",
     "tasks_count": 2,
     "approved_tasks_count": 1,
+    "role": "owner",
+    "owner": { "id": 1, "name": "Ana Pérez" },
+    "members_count": 1,
+    "members": [{ "id": 2, "name": "Luis Gómez" }],
     "created_at": "2026-12-28T20:00:00+00:00",
     "updated_at": "2026-12-28T20:30:00+00:00"
   }
 }
 ```
 
-- **Tarea** (`title` obligatorio, máx. 255; `description` opcional, máx. 5000; `priority` en `low|medium|high`, por defecto `medium`; `due_date` opcional con formato `AAAA-MM-DD`; `status` en `todo|in_progress|in_review|approved`, por defecto `todo`). Cada tarea tiene una `position` contigua (`0..n-1`) dentro de su carril. Respuesta:
+- **Tarea** (`title` obligatorio, máx. 255; `description` opcional, máx. 5000; `priority` en `low|medium|high`, por defecto `medium`; `due_date` opcional con formato `AAAA-MM-DD`; `status` en `todo|in_progress|in_review|approved`, por defecto `todo`; `assignee_id` opcional al crear y reasignable al editar). Cada tarea tiene una `position` contigua (`0..n-1`) dentro de su carril. Respuesta:
 
 ```json
 {
@@ -186,7 +190,15 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
     "due_date": "2026-12-30",
     "status": "in_progress",
     "position": 0,
-    "assignee": { "id": 1, "name": "Ana Pérez" },
+    "assignee": { "id": 2, "name": "Luis Gómez" },
+    "comments": [
+      {
+        "id": 1,
+        "body": "Faltan las pruebas del login.",
+        "author": { "id": 1, "name": "Ana Pérez" },
+        "created_at": "2026-12-30T20:10:00+00:00"
+      }
+    ],
     "approved_at": null,
     "created_at": "2026-12-28T20:10:00+00:00",
     "updated_at": "2026-12-28T20:10:00+00:00"
@@ -194,12 +206,12 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 }
 ```
 
-- **Responsable:** al crear una tarea se asigna siempre al dueño del proyecto; cualquier `assignee_id` enviado por el cliente se ignora. `tasks.assignee_id` es nullable con `nullOnDelete`: si se borra el usuario responsable, la tarea permanece en el proyecto con `"assignee": null` y la UI muestra **«Sin responsable»**.
-- **Estados y aprobación del dueño:** etiquetas en la UI: `todo` → Por hacer, `in_progress` → En proceso, `in_review` → En revisión, `approved` → Aprobada. Si el dueño elige «En revisión» en una tarea suya, el servidor la guarda como **Aprobada** y marca `approved_at`; si sale de Aprobada, `approved_at` se limpia. En una tarea **sin responsable**, «En revisión» se conserva tal cual (no se aprueba sola); «Aprobada» sí se puede elegir directamente.
-- **Borrado:** eliminar un proyecto borra sus tareas en cascada. La UI siempre pide confirmación antes de borrar un proyecto o una tarea.
-- **Preparado para miembros:** la tabla `project_user` ya se usa para los miembros del proyecto y `tasks.assignee_id` (nullable) está listo para asignar tareas a miembros en la Parte B. `ProjectResource` incluye `role` (`owner` | `member`), `owner` (`{id, name}`), `members_count` y `members` (`[{id, name}]`).
+- **Responsable:** el dueño puede asignar una tarea a sí mismo o a un miembro actual del proyecto. `assignee_id` es opcional al crear (si se omite o es `null`, se asigna al dueño) y no admite `null` al editar («El responsable es obligatorio.»). Un usuario que no sea el dueño ni miembro actual recibe `422` («El responsable debe ser el dueño o un miembro del proyecto.»). `assignee` solo expone `id` y `name`, nunca el correo. `tasks.assignee_id` es nullable con `nullOnDelete`: si se quita al miembro o se borra el usuario, la tarea permanece con `"assignee": null` y la UI muestra **«Sin responsable»**.
+- **Estados y aprobación:** etiquetas en la UI: `todo` → Por hacer, `in_progress` → En proceso, `in_review` → En revisión, `approved` → Aprobada. En una tarea del dueño, «En revisión» se guarda como **Aprobada** y marca `approved_at`; en una tarea sin responsable, «En revisión» se conserva. Al salir de Aprobada, `approved_at` se limpia. Las reglas de tareas de miembros (aprobación y devolución con comentario obligatorio) están detalladas más abajo.
+- **Borrado:** eliminar un proyecto borra sus tareas y sus comentarios en cascada. La UI siempre pide confirmación antes de borrar un proyecto o una tarea.
+- **Preparado para miembros:** `ProjectResource` incluye `role` (`owner` | `member`), `owner`, `members_count` y `members`. La tabla `task_comments` guarda el historial de devoluciones.
 
-### Compañeros y miembros (Parte A de Equipos)
+### Compañeros y miembros
 
 | Método y ruta | Acceso | Qué hace |
 |---|---|---|
@@ -217,17 +229,28 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 - **Miembros del proyecto:** solo el dueño agrega o quita; solo puede agregar a **sus compañeros actuales** (no a sí mismo, no a un no-compañero ni a alguien que ya es miembro → `422`). Quitar a un miembro solo afecta a ese proyecto.
 - **Limpieza al perder acceso:** al quitar un miembro de un proyecto, o al eliminar un compañero (limpieza **simétrica**: cada uno sale de los proyectos del otro donde era miembro), las tareas asignadas a quien sale quedan **«Sin responsable»** (`assignee_id = null`), conservando título, estado, posición y comentarios.
 - **Lista de proyectos:** `GET /api/projects` devuelve los proyectos propios y aquellos donde participo como miembro (`role: "member"`), con `owner: { id, name }`.
-- **Pendiente (Parte B):** asignar tareas a miembros, que los miembros muevan solo sus tareas, aprobación/devolución con comentarios obligatorios y restricciones de creación/edición/borrado para miembros (el backend ya bloquea estas últimas en la Parte A).
+
+### Asignación, permisos y aprobación de tareas de miembros
+
+- **Asignación:** solo el dueño asigna o reasigna tareas (`POST/PUT/PATCH .../tasks`); el miembro no puede crear, editar ni borrar tareas aunque sean suyas (`403`). El selector de responsable del formulario ofrece al dueño y a los miembros actuales (solo nombres).
+- **Movimiento del miembro responsable:** `PATCH .../move` solo lo autoriza `TaskPolicy::move` si es el dueño o si el miembro tiene la tarea asignada. El miembro puede mover sus tareas entre `todo`, `in_progress` e `in_review`, reordenar dentro de un carril y retomarlas desde `in_review`; nunca hacia `approved` (`422` «Solo el dueño puede aprobar una tarea.») ni una tarea ya aprobada (`422` «Una tarea aprobada ya no se puede mover.»). El selector de estado del miembro no muestra «Aprobada» y usa `/move` sin `position` (se añade al final del carril).
+- **Transiciones del dueño en tareas de miembros:** puede moverlas libremente entre estados (aprobarlas directamente, reabrirlas, etc.). Cuando una tarea de miembro está en `in_review`, el dueño solo puede:
+  - **Aprobarla** (`approved`, marca `approved_at`; no guarda comentario).
+  - **Devolverla a En proceso** (`in_progress`) con un **comentario obligatorio** (máx. 1000 caracteres; vacío o solo espacios → `422` en `comment` «El comentario es obligatorio para devolver la tarea a En proceso.»). El comentario se guarda en `task_comments` dentro de la misma transacción del movimiento.
+  - Reordenarla dentro de `in_review` (no es devolución; no guarda comentario).
+  - Pasarla a `todo` no está permitido (`422` «Una tarea en revisión solo se puede aprobar o devolver a En proceso.»).
+- **Comentarios:** `task_comments` guarda `task_id`, `user_id` (autor, el dueño), `body` y marcas de tiempo. Cada tarea incluye `comments` del más antiguo al más reciente con `id`, `body`, `author { id, name }` y `created_at`; el autor solo expone `id` y `name` (nunca el correo). Un `comment` enviado en cualquier otra transición se ignora y no se guarda. Al quitar al miembro o eliminar al compañero, sus tareas pasan a «Sin responsable» conservando sus comentarios.
+- **UI:** el dueño ve los botones **Aprobar** y **Devolver…** en tareas de miembros en revisión; al devolver desde el botón, el selector, el arrastre o el formulario de edición se pide el comentario obligatorio (diálogo `ReturnTaskDialog` o campo dinámico en el modal). Cancelar un arrastre o una devolución restaura la tarjeta y no envía peticiones; si la petición falla, se restaura la tarjeta, se recargan las tareas del servidor y se muestra el error. Las tarjetas muestran el último comentario de devolución con su autor.
 
 ### Tablero Kanban (arrastrar y soltar)
 
 - **Columnas:** **Por hacer** (`todo`), **En proceso** (`in_progress`) y **Terminadas**, que se divide en dos carriles: **En revisión** (`in_review`) y **Aprobada** (`approved`). El grupo Terminadas muestra el total y cada carril su contador.
 - **Librería:** `vue-draggable-plus` 0.6.1, envoltorio Vue 3 de SortableJS 1.15. Se eligió porque SortableJS funciona con dedo en móvil (el DnD nativo HTML5 no), su `v-model` mantiene sincronizadas las cuatro listas locales al mover entre carriles y expone las opciones necesarias: asa de arrastre, animación y auto-scroll. Alternativas descartadas: DnD nativo y DnD propio con Pointer Events.
 - **Arrastre:** cada tarjeta tiene un asa (`touch-action: none`); solo desde el asa se inicia el arrastre, así el resto de la tarjeta sigue haciendo scroll. En móvil las columnas se apilan y, al mantener el asa cerca del borde, la página se desplaza sola (auto-scroll). El **selector de estado** de cada tarjeta se conserva como alternativa sin arrastrar: mueve la tarea al final del carril destino (o la guarda como Aprobada si es del dueño y eliges En revisión).
-- **Reglas de estado en el backend:** al soltar una tarea del dueño en «En revisión», `TaskWorkflow` la guarda como **Aprobada** (`approved_at`) y el tablero devuelto la muestra en el carril Aprobada. Una tarea **sin responsable** en «En revisión» se queda en «En revisión».
-- **Guardado y error:** el movimiento se ve al instante (UI optimista) y se envía a `PATCH .../move` con el carril e índice finales. Si el backend responde correctamente, el store reemplaza sus tareas con el tablero normalizado de la respuesta. Si la petición falla, la tarjeta **vuelve primero a su sitio original**, se muestra el error y **después se vuelven a pedir las tareas al servidor** (`GET .../tasks`) para enseñar lo que realmente quedó guardado: un error de red no garantiza que el servidor no haya guardado. Mientras se guarda, se bloquean nuevos arrastres y se muestra «Guardando cambios…».
+- **Reglas de estado en el backend:** todas viven en `TaskWorkflow`. Al soltar una tarea del dueño en «En revisión», se guarda como **Aprobada** (`approved_at`) y el tablero devuelto la muestra en el carril Aprobada. Una tarea **sin responsable** en «En revisión» se queda en «En revisión». Un miembro solo mueve sus propias tareas, nunca a Aprobada ni desde Aprobada. El dueño puede aprobar una tarea de miembro en revisión o devolverla a En proceso con comentario obligatorio; desde En revisión no se puede pasar a Por hacer.
+- **Guardado y error:** el movimiento se ve al instante (UI optimista) y se envía a `PATCH .../move` con el carril e índice finales (o sin índice si se usa el selector). Si el backend responde correctamente, el store reemplaza sus tareas con el tablero normalizado de la respuesta. Si la petición falla, la tarjeta **vuelve primero a su sitio original**, se muestra el error y **después se vuelven a pedir las tareas al servidor** (`GET .../tasks`) para enseñar lo que realmente quedó guardado: un error de red no garantiza que el servidor no haya guardado. Mientras se guarda, se bloquean nuevos arrastres y se muestra «Guardando cambios…». Si el dueño arrastra o selecciona En proceso una tarea de miembro en revisión, primero se abre el diálogo de comentario; hasta confirmar no se envía nada.
 - **Orden en base de datos:** `tasks.position`, con posiciones contiguas `0..n-1` por `(proyecto, estado)`. Todas las escrituras que afectan al orden (crear, cambiar estado, mover, borrar) pasan por `TaskBoard`, que renumera dentro de una transacción con `lockForUpdate`.
-- **Comentarios de aprobación y devolución:** no entran en esta fase; pasan a la fase de Equipos, cuando existan tareas de miembros.
+- **Comentarios de devolución:** se guardan en `task_comments` solo cuando el dueño devuelve a En proceso una tarea de miembro desde En revisión. La tarjeta muestra el comentario más reciente con su autor; el miembro ve el historial completo en la API y el último en el tablero.
 
 ### Registro e inicio de sesión
 
@@ -247,7 +270,7 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 
 - Columna `friend_code` (12 caracteres, única) en `users`.
 - Formato `PD-XXXX-XXXX` con alfabeto sin caracteres ambiguos (sin `0`, `O`, `1`, `I` ni `L`). Se genera en el servidor al registrarse.
-- Se muestra en el perfil. Compartir el código para agregar compañeros y regenerarlo llegarán en la fase de Equipos.
+- Se muestra en el perfil junto a las acciones para copiarlo, compartirlo (agregar compañeros por código) y regenerarlo.
 
 ### Autenticación SPA con cookies (sin tokens Bearer)
 

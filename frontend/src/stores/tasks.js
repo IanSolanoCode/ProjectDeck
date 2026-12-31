@@ -153,6 +153,8 @@ export const useTasksStore = defineStore('tasks', () => {
 
   /**
    * Cambio de estado desde el selector de la tarjeta.
+   * Usa /move sin posición: el backend añade la tarea al final del carril destino,
+   * aplica las reglas de rol/estado y renumera el carril origen.
    */
   async function updateTaskStatus(projectId, taskId, status) {
     clearStatusError()
@@ -160,19 +162,16 @@ export const useTasksStore = defineStore('tasks', () => {
     updatingStatusId.value = taskId
 
     try {
-      const task = await updateTaskRequest(projectId, taskId, { status })
-      replaceTask(task)
+      // El tablero completo ya normalizado sustituye al estado local.
+      tasks.value = await moveTaskRequest(projectId, taskId, { status })
 
-      // El backend coloca la tarea al final del carril destino y renumera el origen.
-      await refreshTasks(projectId)
-
-      return task
+      return true
     } catch (error) {
-      const { message } = normalizeApiError(error)
+      const { message, fieldErrors: fields } = normalizeApiError(error)
       statusErrorTaskId.value = taskId
-      statusError.value = message
+      statusError.value = fields.status?.[0] ?? fields.comment?.[0] ?? message
 
-      return null
+      return false
     } finally {
       updatingStatusId.value = null
     }
