@@ -60,7 +60,9 @@ Estas reglas son permanentes y aplican a todas las fases en las que sean relevan
 
 ### Fase 5: Google y despliegue
 
-- Acceso con Google (se decidirá si como método alternativo o complementario al correo/contraseña).
+- Acceso con Google como método complementario al correo/contraseña (Laravel Socialite + Sanctum SPA): botón «Continuar con Google» en login y registro, con elección de cuenta y código de compañero automático para usuarios nuevos.
+- Si el correo ya está registrado con contraseña, no se vincula automáticamente: se bloquea el acceso con Google y se pide iniciar sesión con la contraseña. Las cuentas creadas solo con Google no tienen contraseña por ahora.
+- **Mejora futura (fuera de esta entrega):** permitir que un usuario que ya inició sesión con contraseña vincule su cuenta de Google desde su perfil («Vincular con Google»), demostrando la propiedad de la sesión; nunca vinculación automática por coincidencia de correo.
 - Preparación para producción: build del frontend, variables de entorno, dominios stateful y CORS definitivos, cookies seguras, base de datos de producción, HTTPS y despliegue.
 
 ## Flujo de trabajo por fase
@@ -76,4 +78,4 @@ Estas decisiones no bloquean las fases actuales y se resolverán con el dueño c
 
 - Qué ocurre con las tareas asignadas si un miembro deja de participar en un proyecto o si se elimina la relación de compañeros.
 - Cómo se muestran y conservan los comentarios de aprobación y devolución (fase de Equipos).
-- Detalles del acceso con Google y de la plataforma de despliegue.
+- Detalles de la plataforma de despliegue (la vinculación desde el perfil quedó anotada como mejora futura en la Fase 5).

@@ -3,6 +3,7 @@ import { onMounted, reactive } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import AuthLayout from '../components/AuthLayout.vue'
 import FormField from '../components/FormField.vue'
+import GoogleAuthButton from '../components/GoogleAuthButton.vue'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -91,6 +92,9 @@ async function handleSubmit() {
       </button>
     </form>
 
+    <div class="auth-divider" aria-hidden="true"><span>o</span></div>
+    <GoogleAuthButton />
+
     <template #footer>
       <p>
         ¿Ya tienes una cuenta?
@@ -105,5 +109,22 @@ async function handleSubmit() {
   width: 100%;
   margin-top: 4px;
   padding-block: 12px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #dbe5f0;
 }
 </style>

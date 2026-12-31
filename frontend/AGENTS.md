@@ -23,6 +23,7 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - `api.js` usa `VITE_API_URL` (por defecto `http://localhost:8000/api`), con `withCredentials: true`, `withXSRFToken: true`, `xsrfCookieName: 'XSRF-TOKEN'` y `xsrfHeaderName: 'X-XSRF-TOKEN'`.
 - Antes de cualquier POST/PUT/PATCH/DELETE, llamar a `ensureCsrfCookie()` (GET a `/sanctum/csrf-cookie` en la raíz del backend, no bajo `/api`). Axios adjunta después `X-XSRF-TOKEN` automáticamente.
 - No usar tokens Bearer ni guardar credenciales, tokens o el usuario en `localStorage`/`sessionStorage`. La sesión vive en la cookie y se reconstruye al recargar consultando `GET /api/user`.
+- **Google no va por axios:** «Continuar con Google» (`GoogleAuthButton.vue`) es un enlace de página completa a `${BACKEND_URL}/auth/google?redirect=...` construido con `googleAuthUrl()` en `services/auth.js` (solo acepta rutas internas). El backend inicia sesión en la misma cookie web y vuelve a la SPA; al cargar, `bootstrap()` recupera el usuario con `GET /api/user`.
 - Los recursos llegan envueltos en `{ data: ... }`. Los errores de Laravel traen `{ message, errors }`; normalizarlos en un helper y mostrar los mensajes del backend (en español) junto a cada campo y/o como mensaje general.
 - Manejar con cuidado: `401` (sesión caducada: limpiar usuario y llevar a login), `419` (CSRF caducado: renovar cookie y reintentar o pedir recargar), `429` (límite de intentos: mostrar `message`), errores de red (mensaje claro sin tecnicismos).
 - No mostrar errores técnicos crudos (stack traces, mensajes de axios) al usuario.
@@ -33,6 +34,7 @@ Lee primero el `AGENTS.md` de la raíz: sus reglas de trabajo aplican a todo el 
 - `bootstrap()` se ejecuta una sola vez (lo dispara el guard) y consulta `GET /api/user`; un `401` significa "invitado", no un error visible.
 - Guard global: esperar a `bootstrap()` antes de decidir; mandar invitados a `login` con `?redirect=` desde rutas `requiresAuth`, y llevar usuarios autenticados fuera de rutas `guestOnly`. Tras login o registro, volver al `redirect` válido o a `perfil`.
 - Tras `logout()`, limpiar el estado del store y navegar a una ruta pública.
+- **Acceso con Google:** botón «Continuar con Google» en `LoginView` y `RegisterView` (con separador «o»), conservando el formulario de correo/contraseña. `LoginView` traduce `?google_error=` a mensajes en español (`email_exists`, `account_conflict`, `email_unverified`, `cancelled`, `unavailable`, `failed` y genérico). Las cuentas solo de Google no tienen contraseña; no mostrar nunca `google_id` ni correos de otras personas.
 
 ## UI, estilos y accesibilidad
 

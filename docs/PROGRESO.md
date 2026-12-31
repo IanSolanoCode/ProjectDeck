@@ -13,11 +13,12 @@ El alcance y las reglas de negocio están en `docs/PLAN.md`.
 - **Fase 3 — Tablero Kanban:** completada y verificada contra MySQL (ratón y táctil, orden persistente).
 - **Fase 4 — Equipos, Parte A (compañeros y miembros):** completada, probada por el dueño y verificada contra MySQL.
 - **Fase 4 — Equipos, Parte B (asignación, permisos de miembro y aprobación con comentarios):** completada y verificada contra MySQL (backend, frontend y navegador real).
+- **Fase 5 — Acceso con Google (Laravel Socialite + Sanctum SPA):** completada y verificada sin llamar a Google de verdad (tests con Socialite simulado, HTTP real con credenciales ficticias y navegador). **Pendiente:** prueba real con credenciales del dueño y preparación para producción/despliegue.
 
 ## Hecho
 
 - **Backend base** (`backend/api/`): Laravel 13.49 + Sanctum 4.5; CORS con credenciales, dominios stateful, `GET /api/health`, `GET /sanctum/csrf-cookie`.
-- **Base de datos MySQL:** base `projectdeck`; migraciones ejecutadas: `users` (con `friend_code` único), `companions`, `projects`, `project_user`, `tasks` (con `position`), `task_comments`, `cache`, `jobs`, `personal_access_tokens` y `sessions`.
+- **Base de datos MySQL:** base `projectdeck`; migraciones ejecutadas: `users` (con `friend_code` único, `google_id` único nullable y `password` nullable), `companions`, `projects`, `project_user`, `tasks` (con `position`), `task_comments`, `cache`, `jobs`, `personal_access_tokens` y `sessions`.
 - **Autenticación (fase 1):** registro, login, logout y usuario actual con Sanctum SPA; `friend_code` `PD-XXXX-XXXX`; validación y mensajes en español; límites de intentos en login y registro.
 - **Proyectos y tareas (fase 2):** CRUD con Policies, `TaskWorkflow`, `assignee_id` nullable con `nullOnDelete`, «Sin responsable».
 - **Tablero Kanban (fase 3):** `TaskBoard` (posiciones contiguas `0..n-1` por proyecto + estado), endpoint `/move`, `vue-draggable-plus`, arrastre optimista con rollback + recarga de tareas si falla, táctil con asa y auto-scroll, selector como alternativa.
@@ -48,9 +49,21 @@ El alcance y las reglas de negocio están en `docs/PLAN.md`.
   - `TaskFormModal.vue`: recibe `project`; «Responsable» es un `<select>` con dueño (`nombre (tú)`) y miembros actuales por nombre, placeholder «Sin responsable — elige uno» al editar una tarea sin responsable; campo dinámico «Comentario de devolución» obligatorio cuando se edita una tarea en `in_review` con estado `in_progress` y responsable miembro; envía `assignee_id` (o `null`) y `comment` solo cuando corresponde; pistas de estado según el responsable elegido.
   - `ProjectDetailView.vue`: pasa `:project` a `KanbanBoard` y `TaskFormModal`.
 
+- **Acceso con Google (inicio de la Fase 5, esta entrega):**
+  - Dependencia `laravel/socialite` ^5.33 (instalada v5.33.0) y configuración `services.google` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`), `app.frontend_url` (`FRONTEND_URL`); `.env.example` actualizado con las claves vacías. No se guardan credenciales reales en el repo.
+  - Migración `add_google_auth_to_users_table`: `google_id` nullable único y `password` nullable. `User` añade `google_id` a `$fillable` y lo oculta; `UserResource` sigue devolviendo solo `id`, `name`, `email` y `friend_code`.
+  - `GoogleAuthController` (`app/Http/Controllers/Auth/`) con rutas web `GET /auth/google` y `GET /auth/google/callback` (grupo `web` con `throttle:30,1`): guarda el destino interno en sesión, redirige a Google con scopes `openid profile email`, `prompt=select_account` y `access_type=online`; el callback valida el perfil, inicia sesión con el guard `web`, regenera la sesión y redirige a `FRONTEND_URL` + destino seguro; errores → `${FRONTEND_URL}/login?google_error=<código>`.
+  - `GoogleAccountService` + `GoogleProfile` + `GoogleAuthException`: busca por `google_id`; si no existe, busca por correo normalizado; crea usuario nuevo con `password = null`, `email_verified_at`, `google_id` y `friend_code` con `FriendCodeGenerator`; actualiza nombre y `email_verified_at` al volver; si el correo ya existe con contraseña lanza `email_exists` **sin vincular** (opción A); si ya está vinculado a otro `google_id`, `account_conflict`; rechaza correo ausente/inválido/no verificado (`email_unverified`).
+  - Seguridad: state OAuth en sesión; solo rutas internas como destino (`/...`, nunca `//host`, URLs absolutas ni barras invertidas); sin tokens de Google guardados; errores técnicos al log y nunca en la respuesta; correo verificado obligatorio; cuentas solo de Google no pueden entrar con contraseña (el login responde el `422` genérico).
+  - `GoogleAuthTest` nuevo en `tests/Feature/Auth/` (13 tests): URL de autorización sin red (client_id, redirect_uri, scopes, state, `prompt=select_account`), destinos inseguros, credenciales ausentes, usuario nuevo con `friend_code` y sesión SPA (`/api/user`), usuario de Google recurrente sin duplicar, bloqueo de correo con contraseña sin tocar la cuenta y login por contraseña intacto, conflicto de `google_id`, correo no verificado/ausente/inválido, cancelación (`access_denied`), estado inválido, fallo sin fuga de detalles, callback sin credenciales y login por contraseña de cuenta solo de Google. Todo con `Socialite::fake()`/URL offline: **ninguna llamada real a Google**.
+  - Frontend: `GoogleAuthButton.vue` («Continuar con Google» con icono inline y enlace de página completa, no axios), `googleAuthUrl()` en `services/auth.js` usando `BACKEND_URL` y validando el `redirect` interno; botón y separador «o» en `LoginView` y `RegisterView`; `LoginView` muestra los mensajes en español de `?google_error=` (`email_exists`, `account_conflict`, `email_unverified`, `cancelled`, `unavailable`, `failed` y genérico para desconocidos).
+  - Documentación: `README.md` (sección «Acceso con Google», variables, pasos de Google Cloud, opción A y códigos de error), `docs/PLAN.md` (decisión y **vinculación desde el perfil como mejora futura**), `backend/api/AGENTS.md` y `frontend/AGENTS.md` actualizados.
+
 ## Pendiente
 
-- **Fase 5 — Google y despliegue.**
+- **Fase 5 — despliegue:** preparación para producción (build del frontend, variables de entorno, dominios stateful y CORS definitivos, cookies seguras, base de datos de producción, HTTPS y despliegue).
+- **Verificación real con Google:** el dueño pondrá sus credenciales en `backend/api/.env` y probará el consentimiento real con su cuenta. Las pruebas automáticas no llaman a Google.
+- **Vinculación desde el perfil (mejora futura):** anotada en `docs/PLAN.md`; un usuario autenticado con contraseña podrá vincular Google desde su perfil; no hay vinculación automática por correo.
 - **Tests de frontend:** sin runner JS; verificación con build + navegador real.
 - **Filtros, búsqueda, paginación y notificaciones:** no incluidas.
 - **Copiar código en el perfil:** en el navegador automatizado el portapapeles rechazó el permiso y se mostró el aviso alternativo; conviene confirmarlo en un navegador normal.
@@ -68,11 +81,32 @@ El alcance y las reglas de negocio están en `docs/PLAN.md`.
 - **Comentarios:** tabla `task_comments`; solo se crean en devoluciones del dueño desde `in_review` a `in_progress` en tarea de miembro; se guardan recortados, máximo 1000 caracteres; se devuelven del más antiguo al más reciente; se conservan al quitar al miembro o eliminar al compañero. `comment` en otras transiciones se ignora.
 - **Tablero:** `position` contigua por `(proyecto, estado)` gestionada por `TaskBoard`; `TaskWorkflow` decide estados; `/move` devuelve el tablero normalizado; `position` opcional (sin ella al final del carril destino); error de `/move` → rollback + recarga de tareas. Selector del miembro y del dueño usan `/move` sin posición.
 - **Interfaz de devolución:** diálogo con comentario obligatorio para botón/selector/arrastre; campo dinámico en el formulario de edición; la tarjeta muestra el comentario más reciente con su autor.
+- **Acceso con Google:** Laravel Socialite 5.33 como método complementario al correo/contraseña; rutas en `routes/web.php` (no `/api`) para compartir la sesión web con Sanctum SPA y conservar el `state` OAuth; `prompt=select_account` para elegir cuenta; scopes `openid profile email`.
+- **Cuentas de Google:** `users.google_id` único nullable y `password` nullable; usuario nuevo con `friend_code` automático; correo verificado obligatorio; no se guardan tokens de Google; `google_id` y contraseña nunca salen en JSON.
+- **Correo ya registrado (opción A):** no se vincula automáticamente; se bloquea y se pide iniciar sesión con la contraseña (`google_error=email_exists`). Si la cuenta ya está vinculada a otro `google_id`, `account_conflict`. Motivo: el registro con contraseña no verifica el correo y la vinculación automática permitiría apropiarse de cuentas. La vinculación desde el perfil queda como mejora futura en `docs/PLAN.md`.
+- **Errores de Google:** redirección al login con códigos en español (`email_exists`, `account_conflict`, `email_unverified`, `cancelled`, `unavailable`, `failed`); configuración ausente → `unavailable`; detalles técnicos solo al log.
+- **Pruebas sin Google real:** `Socialite::fake()` para el callback y la URL de autorización se construye sin red; la verificación real con Google queda pendiente de las credenciales del dueño.
 - **Autenticación SPA:** Sanctum stateful con cookies y CSRF; sin tokens Bearer; `SESSION_DRIVER=file`.
 - **Interfaz:** sin etiquetas de fase; tras login/registro se entra a `/proyectos`.
 - **Laravel Boost:** no se instala.
 
-## Verificación de la última tarea (Parte B de Equipos)
+## Verificación de la última tarea (acceso con Google)
+
+- Composer: `laravel/socialite` v5.33.0 añadido con restricción `^5.33`; `php artisan package:discover` ejecutado tras la instalación.
+- `php artisan migrate` contra MySQL: `add_google_auth_to_users_table` aplicada (`google_id` único nullable y `password` nullable); los datos reales existentes quedaron intactos.
+- `php artisan test`: **132 tests, 1325 aserciones**, todos en verde (13 nuevos en `GoogleAuthTest`).
+- `vendor/bin/pint --test` y `npm run build`: correctos.
+- **Pruebas sin llamar a Google:** `GoogleAuthTest` cubre redirección offline con `prompt=select_account`/scopes/state/redirect URI, rechazo de destinos externos, credenciales ausentes, creación de usuario nuevo con `friend_code` y sesión reconocida por `/api/user`, usuario de Google recurrente, bloqueo de correo con contraseña sin modificar la cuenta, conflicto de `google_id`, correo no verificado/ausente/inválido, cancelación, estado inválido, fallo sin fuga de detalles y login por contraseña de cuenta solo de Google.
+- **HTTP real con credenciales ficticias (servidor temporal en 8001, sin llamar a Google):** `GET /auth/google?redirect=/proyectos/9` → `302` a `https://accounts.google.com/o/oauth2/auth` con `client_id=dummy-client-id`, `redirect_uri` exacta, `scope=openid profile email`, `response_type=code`, `state` y `prompt=select_account`/`access_type=online`; `GET /auth/google/callback?error=access_denied` → `302` a `http://localhost:5173/login?google_error=cancelled`; en el servidor normal sin credenciales → `302` a `/login?google_error=unavailable`.
+- **Navegador real (Chrome/CDP, sin credenciales reales):**
+  - Login `/login?redirect=/proyectos/9`: enlace «Continuar con Google» con icono, debajo del formulario y separador «o», `href=http://localhost:8000/auth/google?redirect=%2Fproyectos%2F9`; sin desbordamiento a 1440 px.
+  - Registro `/registro`: mismo botón con `href=http://localhost:8000/auth/google?redirect=%2Fproyectos`; a 390 px sin desbordamiento.
+  - `?google_error=`: `email_exists`, `account_conflict`, `email_unverified`, `cancelled`, `unavailable`, `failed` y un código desconocido muestran el mensaje en español esperado en `role="alert"`.
+  - Clic sin credenciales: navega a `http://localhost:8000/auth/google?redirect=%2Fproyectos%2F9` (única petición; ninguna a `accounts.google.com`) y vuelve a `/login?google_error=unavailable`; sin errores JS.
+- **Pendiente de verificación real:** completar el consentimiento con una cuenta real de Google cuando el dueño ponga sus credenciales en `backend/api/.env` (no se pidieron en el chat).
+- **Limpieza:** Chrome de prueba y servidor temporal 8001 detenidos; sin datos de prueba creados en MySQL. **Sin push.**
+
+## Verificación anterior (Parte B de Equipos)
 
 - `php artisan migrate` contra MySQL: `create_task_comments_table` aplicada.
 - `php artisan test`: **119 tests, 1211 aserciones**, todos en verde (27 nuevos de la Parte B).

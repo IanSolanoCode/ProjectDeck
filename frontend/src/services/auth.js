@@ -1,4 +1,20 @@
-import api, { ensureCsrfCookie } from './api'
+import api, { BACKEND_URL, ensureCsrfCookie } from './api'
+
+/**
+ * URL para iniciar sesión con Google. Es una navegación de página completa
+ * al backend (no una petición axios): el backend redirige a Google y vuelve a la SPA.
+ */
+export function googleAuthUrl(redirect = '/proyectos') {
+  const target =
+    typeof redirect === 'string' &&
+    redirect.startsWith('/') &&
+    !redirect.startsWith('//') &&
+    !redirect.includes('\\')
+      ? redirect
+      : '/proyectos'
+
+  return `${BACKEND_URL}/auth/google?redirect=${encodeURIComponent(target)}`
+}
 
 /**
  * Crea una cuenta e inicia la sesión. Devuelve el usuario (con su friend_code).

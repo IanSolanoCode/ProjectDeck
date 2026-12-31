@@ -35,4 +35,20 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Google (Socialite)
+    |--------------------------------------------------------------------------
+    |
+    | Credenciales del cliente OAuth 2.0 de Google Cloud. El redirect URI debe
+    | coincidir exactamente con el autorizado en la consola de Google.
+    |
+    */
+
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+        'redirect' => env('GOOGLE_REDIRECT_URI', env('APP_URL', 'http://localhost:8000').'/auth/google/callback'),
+    ],
+
 ];

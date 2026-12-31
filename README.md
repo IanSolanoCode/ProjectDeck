@@ -2,7 +2,7 @@
 
 Gestor de proyectos con tablero Kanban (**Por hacer**, **En proceso**, **En revisión**, **Aprobada**) para proyectos personales o de equipos pequeños.
 
-**Estado actual:** estructura base, autenticación, gestión de proyectos y tareas, tablero Kanban con arrastrar y soltar y **equipos completos**: compañeros, miembros de proyecto, asignación de responsables, permisos de miembro y aprobación/devolución con comentarios. El dueño gestiona sus proyectos, miembros y tareas; los miembros ven los proyectos donde participan, mueven solo sus propias tareas (nunca a Aprobada) y reciben los comentarios cuando el dueño devuelve una tarea. Queda pendiente la fase de Google y despliegue. El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
+**Estado actual:** estructura base, autenticación con correo/contraseña, **acceso con Google** (Laravel Socialite + Sanctum SPA), gestión de proyectos y tareas, tablero Kanban con arrastrar y soltar y **equipos completos**: compañeros, miembros de proyecto, asignación de responsables, permisos de miembro y aprobación/devolución con comentarios. El dueño gestiona sus proyectos, miembros y tareas; los miembros ven los proyectos donde participan, mueven solo sus propias tareas (nunca a Aprobada) y reciben los comentarios cuando el dueño devuelve una tarea. Queda pendiente la preparación para producción y el despliegue (Fase 5). El plan de fases está en [`docs/PLAN.md`](docs/PLAN.md) y el avance detallado en [`docs/PROGRESO.md`](docs/PROGRESO.md).
 
 ## Stack
 
@@ -24,32 +24,37 @@ ProjectDeck/
 │   └── PROGRESO.md              Hecho, pendiente y decisiones
 ├── backend/api/                 API Laravel (ver backend/api/AGENTS.md)
 │   ├── app/Enums/               TaskStatus, TaskPriority
+│   ├── app/Exceptions/          GoogleAuthException
 │   ├── app/Http/Controllers/Api/  Auth, Companion, FriendCode, Project, ProjectMember, Task
+│   ├── app/Http/Controllers/Auth/ GoogleAuthController (redirección y callback de Google)
 │   ├── app/Http/Requests/       Auth/, Store/Update Project y Task, MoveTaskRequest,
 │   │                            StoreCompanionRequest, StoreProjectMemberRequest
 │   ├── app/Http/Resources/      UserResource, CompanionResource (solo id y nombre),
 │   │                            ProjectResource, TaskResource, TaskCommentResource (autor id y nombre)
 │   ├── app/Models/              User, Project, Task, TaskComment
 │   ├── app/Policies/            ProjectPolicy, TaskPolicy
-│   ├── app/Services/            FriendCodeGenerator, TaskWorkflow, TaskBoard, TeamService
+│   ├── app/Services/            FriendCodeGenerator, TaskWorkflow, TaskBoard, TeamService,
+│   │                            GoogleAccountService, GoogleProfile
 │   ├── app/Providers/AppServiceProvider.php   Limitadores de registro y compañeros
 │   ├── bootstrap/app.php        statefulApi() y errores 401/403/404 en español
 │   ├── config/cors.php          CORS con credenciales para el frontend
+│   ├── config/services.php      Credenciales de Google (client_id, client_secret, redirect)
 │   ├── config/sanctum.php
 │   ├── lang/es/                 Mensajes de validación y autenticación
 │   ├── routes/api.php           health, auth, companions, friend-code, projects, members, tasks y /move
-│   ├── database/migrations/     users, companions, projects, project_user, tasks (con position), task_comments, cache, jobs, tokens
-│   └── tests/Feature/           Auth/, Projects/, Tasks/ (incluye Assignment, MemberPermissions, Approval), Teams/
+│   ├── routes/web.php           /auth/google y /auth/google/callback (sesión web para OAuth)
+│   ├── database/migrations/     users (con google_id y password nullable), companions, projects, project_user, tasks, task_comments, cache, jobs, tokens
+│   └── tests/Feature/           Auth/ (incluye GoogleAuthTest), Projects/, Tasks/ (incluye Assignment, MemberPermissions, Approval), Teams/
 └── frontend/                    SPA Vue (ver frontend/AGENTS.md)
     ├── src/
-    │   ├── components/          AuthLayout, FormField, ModalDialog, ConfirmDialog, StatePanel,
-    │   │                        ProjectCard, ProjectFormModal, ProjectMembers, TaskFormModal,
+    │   ├── components/          AuthLayout, FormField, GoogleAuthButton, ModalDialog, ConfirmDialog,
+    │   │                        StatePanel, ProjectCard, ProjectFormModal, ProjectMembers, TaskFormModal,
     │   │                        KanbanBoard, KanbanLane, KanbanCard, ReturnTaskDialog, ...
     │   ├── constants/           tasks.js (estados, estados disponibles para miembros, prioridades y etiquetas)
     │   ├── views/               HomeView, LoginView, RegisterView, ProfileView,
     │   │                        ProjectsView, ProjectDetailView
     │   ├── stores/              auth.js, companions.js, projects.js, tasks.js, health.js
-    │   ├── services/            api.js (axios + CSRF + 401), auth.js, companions.js, projects.js, tasks.js, health.js
+    │   ├── services/            api.js (axios + CSRF + 401), auth.js (incluye URL de Google), companions.js, projects.js, tasks.js, health.js
     │   ├── router/              index.js (rutas y guards)
     │   ├── App.vue              Navegación según la sesión
     │   └── main.js
@@ -99,6 +104,8 @@ php artisan serve
 - API: <http://localhost:8000>
 - Health check: <http://localhost:8000/api/health>
 
+Si vas a usar el inicio de sesión con Google, añade también las credenciales de Google Cloud a `backend/api/.env` (ver [Acceso con Google](#acceso-con-google-socialite--sanctum-spa)) y ejecuta `php artisan config:clear`.
+
 ### 3. Frontend (`frontend`)
 
 En otra terminal:
@@ -119,8 +126,8 @@ npm run dev
 | Ruta | Acceso | Qué hace |
 |---|---|---|
 | `/` | Pública | Portada con el estado de la API y accesos a login/registro o a los proyectos |
-| `/registro` | Solo invitados | Crear cuenta; al terminar inicia sesión y lleva a `/proyectos` |
-| `/login` | Solo invitados | Iniciar sesión; admite `?redirect=` interno y por defecto lleva a `/proyectos` |
+| `/registro` | Solo invitados | Crear cuenta con correo/contraseña o con «Continuar con Google»; al terminar inicia sesión y lleva a `/proyectos` |
+| `/login` | Solo invitados | Iniciar sesión con correo/contraseña o con «Continuar con Google»; admite `?redirect=` interno y muestra avisos de Google (`?google_error=`) |
 | `/perfil` | Requiere sesión | Cuenta, código de compañero (copiar y regenerar), agregar/quitar compañeros por código y cerrar sesión |
 | `/proyectos` | Requiere sesión | Proyectos propios y «Compartidos contigo»; crear, editar y eliminar solo los propios |
 | `/proyectos/:id` | Requiere sesión | Tablero Kanban y panel de miembros. El dueño gestiona miembros y tareas, aprueba o devuelve tareas de miembros con comentario; el miembro ve todo el tablero, mueve solo sus tareas y no puede crearlas, editarlas, borrarlas ni aprobarlas |
@@ -139,6 +146,36 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 | `POST /api/login` | Público | `200` con el usuario; `422` si las credenciales no coinciden |
 | `POST /api/logout` | `auth:sanctum` | `204`; cierra la sesión y regenera el token CSRF |
 | `GET /api/user` | `auth:sanctum` | `200` con el usuario actual; `401` en español si no hay sesión |
+
+### Acceso con Google (Socialite + Sanctum SPA)
+
+| Método y ruta | Acceso | Qué hace |
+|---|---|---|
+| `GET /auth/google` | Público (web) | Guarda en sesión el destino interno (`?redirect=/...`, por defecto `/proyectos`) y redirige a Google con scopes `openid profile email`, `prompt=select_account` y `state` OAuth |
+| `GET /auth/google/callback` | Público (web) | Valida el perfil de Google, inicia sesión con el guard `web` (la misma sesión que reconoce Sanctum SPA) y redirige a `FRONTEND_URL` + destino; en errores redirige a `${FRONTEND_URL}/login?google_error=...` |
+
+- **Rutas web, no `/api`:** el callback llega desde Google como navegación GET de página completa sin cabeceras `Origin`/`Referer` de la SPA; el middleware `web` mantiene la sesión y el `state` de OAuth. La cookie de sesión de `localhost` se comparte entre puertos, así que la SPA recupera la sesión con `GET /api/user`. No se usan tokens Bearer.
+- **Variables en `backend/api/.env`** (no versionar `.env`; `.env.example` las incluye vacías):
+  ```env
+  GOOGLE_CLIENT_ID=...
+  GOOGLE_CLIENT_SECRET=...
+  GOOGLE_REDIRECT_URI=http://localhost:8000/auth/google/callback
+  ```
+  Tras cambiar `.env`, ejecuta `php artisan config:clear`. Si faltan, el login redirige con `google_error=unavailable`.
+- **Credenciales en Google Cloud:**
+  1. Crea o elige un proyecto en <https://console.cloud.google.com/>.
+  2. Configura la pantalla de consentimiento (**Google Auth Platform / OAuth consent screen**): tipo **External** (o **Internal** en Workspace), nombre de la app, correos de contacto y scopes `openid`, `email` y `profile`. En estado **Testing**, añade tu cuenta en **Test users**.
+  3. Crea **APIs & Services → Credentials → Create credentials → OAuth client ID**, tipo **Web application**.
+  4. En **Authorized JavaScript origins** añade `http://localhost:5173` y en **Authorized redirect URIs** añade exactamente `http://localhost:8000/auth/google/callback` (sin barra final).
+  5. Copia el **Client ID** y el **Client secret** a `backend/api/.env` y ejecuta `php artisan config:clear`.
+- **Flujo:** el botón «Continuar con Google» de login y registro es un enlace de página completa a `${BACKEND_URL}/auth/google?redirect=...`. Google pide elegir cuenta (`prompt=select_account`). El callback valida que el correo de Google exista y esté verificado (`email_verified`), busca al usuario por `google_id` y, si no existe, decide por correo.
+- **Usuario nuevo con Google:** se crea con `name`, `email` normalizado, `google_id`, `email_verified_at`, `password = null` y su **código de compañero** (`friend_code` `PD-XXXX-XXXX`, generado con `FriendCodeGenerator`). Se inicia sesión y vuelve al destino interno.
+- **Usuario que ya entró con Google:** se busca por `google_id`; inicia sesión sin duplicar, conserva su `friend_code` y su correo, y actualiza el nombre si cambió en Google.
+- **Correo ya registrado con contraseña (opción A, sin vincular):** no se guarda `google_id` ni se inicia sesión; se redirige al login con `google_error=email_exists` y el mensaje «Ya existe una cuenta con este correo. Inicia sesión con tu contraseña.». **No hay vinculación automática por coincidencia de correo** porque el registro con contraseña no verifica el correo y alguien podría haber registrado antes el correo de otra persona. Si la cuenta ya está vinculada a otro `google_id`, se bloquea con `account_conflict`. La vinculación desde el perfil (usuario autenticado con contraseña que pulsa «Vincular con Google») queda anotada como mejora futura en `docs/PLAN.md`.
+- **Privacidad y seguridad:** `google_id`, `password` y tokens nunca se exponen en `UserResource`; no se guardan tokens de Google; el destino de vuelta solo acepta rutas internas (`/...`, nunca `//host` ni URLs absolutas); los errores técnicos van al log y al usuario solo le llega un código en español.
+- **Códigos de `?google_error=` en el login:** `email_exists`, `account_conflict`, `email_unverified`, `cancelled`, `unavailable`, `failed` (cualquier otro muestra el mensaje genérico de fallo).
+- **Cuentas solo de Google:** no tienen contraseña; intentar entrar con correo/contraseña responde el `422` genérico de credenciales. El registro con correo/contraseña sigue igual y no permite duplicar correos.
+- **Pruebas sin llamar a Google:** `tests/Feature/Auth/GoogleAuthTest.php` usa `Socialite::fake()` para el callback y construye la URL de autorización sin red (comprueba `client_id`, `redirect_uri`, `scope`, `state`, `prompt=select_account`, bloqueo de correos existentes, correo no verificado, cancelación, estado inválido, fallos y credenciales ausentes). La verificación real con una cuenta de Google queda pendiente de que el dueño ponga sus credenciales y complete el consentimiento.
 
 ### Proyectos y tareas
 
@@ -254,10 +291,10 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 
 ### Registro e inicio de sesión
 
-- **Registro** (`POST /api/register`): `name` (obligatorio, máx. 255), `email` (obligatorio, válido y único; se normaliza a minúsculas) y `password` + `password_confirmation` (obligatoria, mínimo 8 caracteres y confirmada). Crea el usuario, le asigna un `friend_code` único y deja la sesión iniciada.
-- **Login** (`POST /api/login`): `email` y `password`. Credenciales incorrectas → `422` con el mensaje genérico «Estas credenciales no coinciden con nuestros registros.». Al acertar se regenera la sesión.
+- **Registro** (`POST /api/register`): `name` (obligatorio, máx. 255), `email` (obligatorio, válido y único; se normaliza a minúsculas) y `password` + `password_confirmation` (obligatoria, mínimo 8 caracteres y confirmada). Crea el usuario, le asigna un `friend_code` único y deja la sesión iniciada. También se puede crear cuenta desde «Continuar con Google».
+- **Login** (`POST /api/login`): `email` y `password`. Credenciales incorrectas (o una cuenta solo de Google sin contraseña) → `422` con el mensaje genérico «Estas credenciales no coinciden con nuestros registros.». Al acertar se regenera la sesión. También existe el acceso con Google (`GET /auth/google`).
 - **Logout** (`POST /api/logout`): cierra la sesión del guard `web`, la invalida y regenera el token CSRF.
-- **Usuario actual** (`GET /api/user`): devuelve `id`, `name`, `email` y `friend_code`. Nunca devuelve la contraseña ni tokens.
+- **Usuario actual** (`GET /api/user`): devuelve `id`, `name`, `email` y `friend_code`. Nunca devuelve la contraseña, `google_id` ni tokens.
 - **Mensajes en español:** `APP_LOCALE=es` y archivos `lang/es/validation.php` y `lang/es/auth.php`; los errores `401`, `403` y `404` de la API también responden en español.
 - **Validación:** siempre en el backend con Form Requests; el frontend muestra los mensajes devueltos por la API.
 
@@ -269,7 +306,7 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 ### Código de compañero
 
 - Columna `friend_code` (12 caracteres, única) en `users`.
-- Formato `PD-XXXX-XXXX` con alfabeto sin caracteres ambiguos (sin `0`, `O`, `1`, `I` ni `L`). Se genera en el servidor al registrarse.
+- Formato `PD-XXXX-XXXX` con alfabeto sin caracteres ambiguos (sin `0`, `O`, `1`, `I` ni `L`). Se genera en el servidor al registrarse (también al crear una cuenta nueva con Google).
 - Se muestra en el perfil junto a las acciones para copiarlo, compartirlo (agregar compañeros por código) y regenerarlo.
 
 ### Autenticación SPA con cookies (sin tokens Bearer)
@@ -279,6 +316,7 @@ Estados de carga, vacío y error están cubiertos en ambas vistas de proyectos. 
 3. Sanctum reconoce el origen `http://localhost:5173` como stateful y Laravel inicia la sesión.
 4. El usuario solo se guarda en memoria (Pinia). No se usa `localStorage` ni `sessionStorage`; al recargar se recupera con `GET /api/user`.
 5. Si la sesión caduca, la API responde `401` y la app vuelve al login; si el token CSRF caduca, `419` (el frontend pide recargar).
+6. El acceso con Google usa la misma sesión web: el callback de `routes/web.php` inicia sesión con el guard `web` y, al volver a la SPA, `GET /api/user` la reconoce con las cookies de Sanctum.
 
 ## Comandos útiles
 
